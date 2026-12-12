@@ -5,6 +5,7 @@ import path from 'node:path';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { callAgent } from '../factory/llm.ts';
 import { loadEnv, floorTarget, readFloorLog, FLOOR_LOG } from '../factory/floor.ts';
+import { DEFAULT_QUESTION_TIMEOUT_MS, answerQuestion, loadQuestions, openCount } from '../factory/questions.ts';
 import { extractJson } from '../factory/util.ts';
 import { epicPrompt } from '../factory/roles.ts';
 import { appendDecision } from '../factory/decisions.ts';
@@ -38,6 +39,7 @@ save();
 function columnOf(t: Ticket, s: RunState | null): Column {
   if (!t.runId) return 'backlog';
   if (!s) return procs.has(t.id) ? 'planning' : 'attention';
+  if (s.waitingOnHuman && !s.finished && procs.has(t.id)) return 'attention'; // paused on a question for a person
   if (s.finished) return s.result === 'merged' ? 'done' : s.result?.startsWith('pr-open') ? 'review' : 'attention';
   if (t.interrupted && !procs.has(t.id)) return 'attention';
   if (['plan', 'install', 'init'].includes(s.station)) return 'planning';
@@ -50,6 +52,7 @@ function cardOf(t: Ticket): Card {
   return {
     id: t.id, sprintId: t.sprintId, order: t.order, title: t.title, repo: t.repo, runId: t.runId, project: db.projects.find((p) => p.id === t.projectId)?.name, prUrl: s?.prUrl, deploy: s?.deploy, column: columnOf(t, s), station: s?.station, running: procs.has(t.id),
     tests: s?.tests, costUsd: s?.costUsd || 0, done: s?.done.length || 0, total: s?.tasks.length || 0,
+    openQuestions: t.runId ? openCount(loadQuestions(path.join(RUNS, t.runId))) : 0,
     stuck: s?.stuck || [], stuckOn: s?.stuckOn || (t.interrupted && !procs.has(t.id) ? 'interrupted' : ''), result: s?.result || '',
     created: t.created, started: s?.started, ended: s?.ended, tokens: s?.tokens, calls: s?.calls, branch: t.runId ? `factory/${t.runId}` : undefined,
   };
@@ -238,8 +241,17 @@ http.createServer(async (req, res) => {
       const events = readTxt(path.join(d, 'events.jsonl')).trim().split('\n')
         .map((l): RunEvent | null => { try { return JSON.parse(l) as RunEvent; } catch { return null; } })
         .filter((e): e is RunEvent => !!e && COMMENT_TYPES.has(e.type)).slice(-150);
-      const detail: TicketDetail = { ticket: t, card: cardOf(t), state: stateOf(t), status: readTxt(path.join(d, 'status.md')), events, log: readTxt(path.join(BOARD, 'tickets', `${t.id}.log`)).slice(-2000) };
+      const questionTimeoutMs = readJson<FactoryConfig>(path.join(ROOT, 'factory.json'))?.questionTimeoutMs ?? DEFAULT_QUESTION_TIMEOUT_MS;
+      const detail: TicketDetail = { ticket: t, questions: loadQuestions(d), questionTimeoutMs, card: cardOf(t), state: stateOf(t), status: readTxt(path.join(d, 'status.md')), events, log: readTxt(path.join(BOARD, 'tickets', `${t.id}.log`)).slice(-2000) };
       return send(detail);
+    }
+    m = url.pathname.match(/^\/api\/tickets\/(\d+)\/answer$/);
+    if (m && req.method === 'POST') {
+      const t = db.tickets.find((x) => x.id === +m![1]);
+      if (!t || !t.runId) return send({ error: 'not found' }, 404);
+      const b = await readBody(req);
+      if (!answerQuestion(path.join(RUNS, t.runId), String(b.questionId || ''), String(b.answer || ''))) return send({ error: 'that question is not open any more, or the answer is empty' }, 409);
+      return send({ ok: true });
     }
     m = url.pathname.match(/^\/api\/tickets\/(\d+)\/(start|retry|hint)$/);
     if (m && req.method === 'POST') {

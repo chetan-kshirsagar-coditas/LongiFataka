@@ -26,8 +26,9 @@ Produce:
 3. "tasks": 1 to 8 small, ordered, independently verifiable tasks that together fully satisfy the ticket. Each: {"id":"t1","title":"...","criteria":["observable, testable statement", ...]}. Criteria must come from the ticket, be concrete (inputs and expected outputs, status codes, visible UI behaviour), and cover edge cases the ticket implies.
 4. "blockers": specific questions that ONLY A HUMAN can answer before anyone builds: requirements that contradict each other, or essential information that cannot reasonably be assumed. Never plan around a contradiction and never drop a requirement silently. If the ticket is workable, "blockers" must be an empty array. For small gaps, make a sensible assumption instead and list it in "assumptions".
 5. "interfaces": a markdown INTERFACE CONTRACT. The tester writes tests and the builder writes code WITHOUT seeing each other's work, so anything they share must be named here, or they will guess differently and deadlock. For every module, function, class, component, endpoint or command that a test will exercise or that two tasks share, give: the file path, the exported names, exact signatures (parameter and return types), data shapes, HTTP routes with methods and status codes, and error behaviour. Also say where test files live and how they import the code under test. If the ticket already pins interfaces, copy them exactly. For UI-only changes, name the components and the roles, labels or test ids tests should query. Leave nothing for the tester or builder to guess, and do not invent internals that no test or other task needs.
+6. "questions": 0 to 3 questions for the person who filed the ticket. Ask ONLY when the ticket leaves something open that would change what you build (a choice between two real designs, a missing business rule) and you cannot settle it from the repo. Never ask about naming, style, or anything you can decide. Each: {"q":"one clear question","options":["short option A","short option B"],"default":"the option you recommend, one of the options","why":"one sentence on why it matters"}. The factory waits a few minutes for an answer and then uses your default, so the default must be a safe choice and your plan must already follow it. If nothing is truly open, return [].
 ${JSON_ONLY}
-Shape: {"repoMap":"...","commands":{"install":"","build":"","test":"","lint":"","e2e":""},"interfaces":"markdown contract","tasks":[{"id":"t1","title":"","criteria":[""]}],"blockers":[],"assumptions":[]}`;
+Shape: {"repoMap":"...","commands":{"install":"","build":"","test":"","lint":"","e2e":""},"interfaces":"markdown contract","tasks":[{"id":"t1","title":"","criteria":[""]}],"blockers":[],"assumptions":[],"questions":[]}`;
 
 export const testerPrompt = (task: Task, repoMap: string, hiddenDir: string, commands: Commands, ctx: Ctx = {}): string => `You are the TESTER of the LongiFataka factory. Write tests for ONE task, from its acceptance criteria only. Do NOT write or change any non-test code. Do not look for or imitate an existing implementation: test what the criteria demand.
 
@@ -44,11 +45,23 @@ Write TWO sets of tests using the repo's existing test framework and conventions
 A) VISIBLE tests: create them inside the repo (working directory) in the normal test location. Cover each criterion.
 B) HIDDEN tests: a separate, DIFFERENT set (other inputs, edge cases, error paths) covering the same criteria. Write them to this absolute directory, using the same relative paths they would have in the repo: ${hiddenDir}
    Hidden tests must be picked up by the test command when copied into the repo. Do NOT put hidden tests inside the repo.
+   Put every hidden file in the SAME folder as the visible tests and name it with the same pattern (visible test/index.test.js, hidden test/index.hidden.test.js). Never put a test at the repo root (no test.js, no test.t1.js). Write each relative import for the file's FINAL place in the repo, not for the hidden folder: a file that ends up at test/x.test.js reaches src/index.js as ../src/index.js. Look at one existing test file and copy its imports, folder and naming.
 Tests must fail now (the feature is not built) and pass once the criteria are truly met. Do not run git commands.
 Keep tests fast. NEVER run the project's whole test command (for example "npm test") from inside a test: that nests the suite inside itself. Do not shell out to the build or lint commands from tests either; the gates already run build, lint and the full suite.
 Test the code and the files in the repo, not the machine. Never assert on git state (git ls-files, git status, staged or committed changes): the factory commits only after the gates pass. Never assert that a developer's local gitignored file (.env, .env.local, node_modules, dist, build caches) is absent: it may exist on the machine. To prove a secret file is not shipped, check that .gitignore covers it.
 ${JSON_ONLY}
 Shape: {"visibleFiles":["..."],"hiddenFiles":["..."]}`;
+
+// Appended to the tester prompt when its tests crashed on their own setup instead of failing on the missing feature.
+export const testerFixBlock = (problems: string[], output: string): string => `
+
+YOUR TESTS ARE BROKEN. Before the feature is built, tests must FAIL on an assertion or on the missing feature, never crash on their own setup. The factory ran them and found:
+${problems.map((p) => '- ' + p).join('\n')}
+
+Test output:
+${output}
+
+Fix ONLY your test files (visible ones in the repo, hidden ones in the hidden folder). Make every import resolve from the file's final place in the repo, and put tests in the repo's test folder with the repo's naming. Do not touch non-test code. Reply with the same JSON as before.`;
 
 export const builderPrompt = (task: Task, repoMap: string, commands: Commands, feedback: string, rules: string, ctx: Ctx = {}): string => `You are the BUILDER of the LongiFataka factory. Implement ONE task in the repository (your working directory). Make the existing tests pass by building the real feature, never by special-casing test inputs.
 

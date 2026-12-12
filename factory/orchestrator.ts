@@ -10,6 +10,8 @@ import { withSecretsHidden, restoreSecretFiles } from './secrets.ts';
 import { loadDecisions } from './decisions.ts';
 import { floorTarget, postFloor, finalEvent } from './floor.ts';
 import { logCall, writeTrail } from './trail.ts';
+import { diagnoseTestRun, relocateHiddenTests } from './redcheck.ts';
+import { DEFAULT_QUESTION_TIMEOUT_MS, answersBlock, loadQuestions, needsReplan, normalizeQuestions, openCount, saveQuestions, waitForAnswers } from './questions.ts';
 import { loadRuleFiles, rulesFor, filePack, pathsIn, reviewDiff, fitText, share } from './context.ts';
 import { AGENT_NAMES, agentLabel } from '../web/src/agents.ts';
 import type { FactoryConfig, RunState, Role, Task, Commands, RunEvent } from '../shared/types.ts';
@@ -62,6 +64,7 @@ export async function runFactory(opts: RunOptions): Promise<RunState> {
   const station = (s: string) => { state.station = s; save(); };
   const log = (evt: Omit<RunEvent, 't'>) => fs.appendFileSync(path.join(runDir, 'events.jsonl'), JSON.stringify({ t: now(), ...evt }) + '\n');
 
+  state.waitingOnHuman = false; // a run killed while it waited must not look like it is still waiting
   if (resuming && opts.retryStuck) { state.stuck = []; state.finished = false; state.result = ''; state.stuckOn = ''; delete state.ended; }
   if (!resuming) {
     if (!opts.ticketPath) throw new Error('ticketPath required for a new run');
@@ -72,7 +75,7 @@ export async function runFactory(opts: RunOptions): Promise<RunState> {
   // Only the rule files whose "Applies when" keywords appear in the task (AGENTS.md always applies).
   const rulesForTask = (task: Task): string => fitText(rulesFor(ruleFiles, [task.title, ...task.criteria, state.interfaces || ''].join('\n')), share(cfg, 'rules'), 'rules');
   // Read fresh for every agent call: a human decision or hint added mid-run applies from the next call.
-  const ctx = (): R.Ctx => ({ contract: fitText(state.interfaces || '', share(cfg, 'contract'), 'contract'), decisions: loadDecisions(ROOT, repo, fs.readFileSync(path.join(runDir, 'ticket.md'), 'utf8')) });
+  const ctx = (): R.Ctx => ({ contract: fitText(state.interfaces || '', share(cfg, 'contract'), 'contract'), decisions: [loadDecisions(ROOT, repo, fs.readFileSync(path.join(runDir, 'ticket.md'), 'utf8')), answersBlock(loadQuestions(runDir))].filter(Boolean).join('\n\n') });
 
   // ---- repo prep
   if (!fs.existsSync(path.join(repo, '.git'))) git(['init'], repo);
@@ -179,7 +182,7 @@ export async function runFactory(opts: RunOptions): Promise<RunState> {
     // ---- 1. manager
     if (!state.tasks.length) {
       station('plan');
-      const m = await agent('manager', R.managerPrompt(ticket, ctx()));
+      let m = await agent('manager', R.managerPrompt(ticket, ctx()));
       const blockers: string[] = Array.isArray(m.json?.blockers) ? m.json.blockers.map(String).filter(Boolean) : [];
       if (blockers.length) {
         // A contradictory or incomplete ticket is a question for a human, not something to build around.
@@ -189,6 +192,19 @@ export async function runFactory(opts: RunOptions): Promise<RunState> {
         log({ type: 'guard', msg: 'Manager stopped the run: ' + blockers.join(' | ') });
         save();
         return state;
+      }
+      // Questions for a person: wait a limited time, then take the manager's own default. The plan already follows the defaults.
+      const asked = normalizeQuestions(m.json?.questions, now());
+      if (asked.length) {
+        const timeoutMs = cfg.questionTimeoutMs ?? DEFAULT_QUESTION_TIMEOUT_MS;
+        saveQuestions(runDir, asked);
+        state.waitingOnHuman = true; state.stuckOn = `waiting for a person to answer ${asked.length} question${asked.length > 1 ? 's' : ''}`; save();
+        log({ type: 'guard', msg: `the manager asked ${asked.length} question(s): ${asked.map((q) => q.q).join(' | ')}. Waiting up to ${Math.round(timeoutMs / 60000)} min, then its defaults are used` });
+        const settled = await waitForAnswers(runDir, timeoutMs);
+        state.waitingOnHuman = false; state.stuckOn = ''; save();
+        log({ type: 'guard', msg: `questions settled: ${settled.map((q) => `${q.q} -> ${q.answer} (${q.answeredBy})`).join(' | ')}` });
+        // A different answer than the assumed default changes the plan: plan again, now with the answers as binding decisions.
+        if (needsReplan(settled) && !openCount(settled)) m = await agent('manager', R.managerPrompt(ticket, ctx()));
       }
       if (!m.json || !m.json.tasks?.length || !m.json.commands?.test) throw new Error('manager produced no usable plan');
       Object.assign(state, { tasks: m.json.tasks, commands: m.json.commands, repoMap: m.json.repoMap || '', interfaces: typeof m.json.interfaces === 'string' ? m.json.interfaces : JSON.stringify(m.json.interfaces || '') });
@@ -223,15 +239,40 @@ export async function runFactory(opts: RunOptions): Promise<RunState> {
       // Hidden tests go in a folder per task: the gates copy in hidden/<task id>/ for every finished task plus this one.
       fs.rmSync(path.join(hiddenDir, task.id), { recursive: true, force: true });
       fs.mkdirSync(path.join(hiddenDir, task.id), { recursive: true });
-      await agent('tester', R.testerPrompt(task, repoMap, path.join(hiddenDir, task.id), commands, ctx()));
-      for (const f of porcelain()) {
-        if (isTestFile(f)) continue;
-        // Tracked file: restore it. Untracked file: remove it. (Removing after a restore deleted tracked files.)
-        if (git(['ls-files', '--error-unmatch', '--', f], repo).ok) git(['checkout', 'HEAD', '--', f], repo);
-        else fs.rmSync(path.join(repo, f), { recursive: true, force: true });
-        log({ type: 'guard', msg: `tester touched non-test file ${f}; reverted` });
+      const testerPrompt = R.testerPrompt(task, repoMap, path.join(hiddenDir, task.id), commands, ctx());
+      const revertNonTestEdits = () => {
+        for (const f of porcelain()) {
+          if (isTestFile(f)) continue;
+          // Tracked file: restore it. Untracked file: remove it. (Removing after a restore deleted tracked files.)
+          if (git(['ls-files', '--error-unmatch', '--', f], repo).ok) git(['checkout', 'HEAD', '--', f], repo);
+          else fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+          log({ type: 'guard', msg: `tester touched non-test file ${f}; reverted` });
+        }
+        fs.mkdirSync(path.join(hiddenDir, task.id), { recursive: true });
+      };
+      // Hidden tests written in the wrong folder get moved where their imports resolve, whatever the model claims.
+      const relocate = () => { for (const mv of relocateHiddenTests(path.join(hiddenDir, task.id))) log({ type: 'guard', msg: `moved hidden test ${mv.from} to ${mv.to}: its imports climbed out of the repo` }); };
+      await agent('tester', testerPrompt);
+      revertNonTestEdits();
+      relocate();
+
+      // Red check: the new tests must fail on the missing feature, not crash on their own setup. The builder never
+      // sees hidden tests, so a broken one can only be fixed here, by the tester.
+      for (let fix = 0; ; fix++) {
+        const copied: string[] = [];
+        let r: ReturnType<typeof run>;
+        try {
+          for (const rel of walk(path.join(hiddenDir, task.id))) { const dst = path.join(repo, rel); fs.mkdirSync(path.dirname(dst), { recursive: true }); fs.copyFileSync(path.join(path.join(hiddenDir, task.id), rel), dst); copied.push(dst); }
+          r = run(commands.test, repo, gateTimeout);
+        } finally { for (const f2 of copied) fs.rmSync(f2, { force: true }); }
+        const problems = diagnoseTestRun(r.out, repo, parseTests(r.out));
+        log({ type: 'gate', name: 'red-check', ok: !problems.length, out: problems.length ? problems.join('\n') + '\n' + tail(r.out, 800) : 'the new tests fail on the missing feature, as they should' });
+        if (!problems.length) break;
+        if (fix >= 2) { log({ type: 'guard', msg: `the tester's tests are still broken after ${fix} fixes: ${problems.join(' | ')}` }); break; }
+        await agent('tester', testerPrompt + R.testerFixBlock(problems, tail(r.out, 1500)));
+        revertNonTestEdits();
+        relocate();
       }
-      fs.mkdirSync(path.join(hiddenDir, task.id), { recursive: true });
       commit('tester', `tests for ${task.id}: ${task.title}`);
       (state.testFiles ??= {})[task.id] = git(['show', '--name-only', '--format=', 'HEAD'], repo).out.split('\n').filter(Boolean);
       const lockedTests = new Set(git(['ls-files'], repo).out.split('\n').filter(isTestFile));

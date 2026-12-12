@@ -25,6 +25,7 @@ export interface RunState {
   tokens: number;
   calls: number;
   finished: boolean;
+  waitingOnHuman?: boolean;   // the run is paused on open questions for a person
   stuckOn: string;
   result?: string;
   commands?: Commands;
@@ -46,6 +47,10 @@ export interface FactoryConfig {
   statusEveryMs: number;
   'claude-cli': Record<string, string>;
   opencode: { chain: string[] };
+  // Any OpenAI-compatible endpoint (URL, model, and the NAME of the env variable that holds the key). Models of it are
+  // used in the opencode chain as "llm/<model>". The key itself is never stored here.
+  questionTimeoutMs?: number;                 // how long the factory waits for a person's answer before using the default
+  llm?: { baseUrl: string; model: string; apiKeyEnv: string; context?: number; output?: number };
   maxTurns?: Partial<Record<Role, number>>;
   gateTimeoutMs?: number;                     // per gate command; default 15 min   // per-role agent-loop turn cap
   contextTokens?: Record<string, number>;     // per backend: the model's context window, used to size prompts
@@ -146,6 +151,7 @@ export interface Card {
   total: number;
   stuck: StuckTask[];
   stuckOn: string;
+  openQuestions?: number;
   result: string;
   created?: string;   // when the ticket was filed
   started?: string;   // when the factory started its run
@@ -164,8 +170,24 @@ export interface BoardResponse {
   tickets: Card[];
 }
 
+// A question the factory asked a person, with the answer or the default it used.
+export interface Question {
+  id: string;
+  q: string;
+  options: string[];
+  default: string;
+  why: string;
+  askedAt: string;
+  status: 'open' | 'answered' | 'defaulted';
+  answer?: string;
+  answeredAt?: string;
+  answeredBy?: 'human' | 'default';
+}
+
 export interface TicketDetail {
   ticket: Ticket;
+  questions: Question[];
+  questionTimeoutMs: number;
   card: Card;
   state: RunState | null;
   status: string;

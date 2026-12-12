@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { git } from './util.ts';
+import { humanAnswers, loadQuestions } from './questions.ts';
 import type { FloorRecord, RunState } from '../shared/types.ts';
 
 // Our stations, in order. 'init' is folded into 'plan'; 'done' is sent as its own message type.
@@ -29,7 +30,7 @@ export function loadEnv(file: string): boolean {
 export const floorStage = (station: string): string => (STAGES.includes(station) ? station : station === 'done' ? 'final-checks' : 'plan');
 
 export function floorStatus(s: RunState): FloorStatus {
-  if (!s.finished) return 'working';
+  if (!s.finished) return s.waitingOnHuman ? 'waiting_on_human' : 'working';
   if (s.result === 'merged' || s.result?.startsWith('pr-open')) return 'done';
   // A contradictory ticket or a task the factory gave up on is a question for a person; anything else is a dead end.
   return s.stuck.length || s.result?.startsWith('needs-human') ? 'waiting_on_human' : 'blocked';
@@ -39,6 +40,7 @@ const clip = (s: string, n: number): string => (s.length > n ? s.slice(0, n - 1)
 
 // One line for the big screen (max 200 chars).
 export function floorNow(s: RunState): string {
+  if (!s.finished && s.waitingOnHuman) return clip('Waiting for a person: ' + (s.stuckOn || 'a question'), 200);
   if (s.finished) return clip(s.stuckOn || s.result || 'finished', 200);
   const t = s.tasks[s.taskIndex];
   const where = t ? `Task ${s.taskIndex + 1}/${s.tasks.length}: ${t.title}` : 'Planning the ticket';
@@ -84,7 +86,8 @@ export function buildEvent(type: string, s: RunState, runDir: string, repo: stri
     progress: { done: s.done.length, total: s.tasks.length },
     tests: { passed: s.tests.pass, failed: Math.max(0, s.tests.total - s.tests.pass) },
     agents_active: s.finished ? 0 : 1,
-    human_interventions: countInterventions(read(path.join(runDir, 'ticket.md'))),
+    // Hints a person typed, plus every question a person answered themselves (defaults are not interventions).
+    human_interventions: countInterventions(read(path.join(runDir, 'ticket.md'))) + humanAnswers(loadQuestions(runDir)),
     links: floorLinks(s, repo),
     usage: { llm_calls: s.calls, by_model: modelUsage(events) },
     ...extra,

@@ -9,6 +9,7 @@ import type { RunEvent, TicketDetail } from '../../shared/types.ts';
 import { api, usePoll } from './api.ts';
 import { clock, repoName, secs } from './format.ts';
 import { agentLabel } from './agents.ts';
+import { Questions } from './Questions.tsx';
 import { AgentChip, COLUMN, STATION, agentAt, ago, span, when } from './ticketUi.tsx';
 
 export function Drawer({ id, onClose, onChange }: { id: number; onClose: () => void; onChange: () => void }) {
@@ -100,7 +101,9 @@ function DrawerBody({ d, hint, setHint, remember, setRemember, act, feedEnd }: {
                   </Alert>
                 )}
 
-                {card.column === 'attention' && (
+                {d.questions.length > 0 && <Questions id={id} questions={d.questions} timeoutMs={d.questionTimeoutMs} onAnswered={() => act(Promise.resolve())} />}
+
+                {card.column === 'attention' && !card.openQuestions && (
                   <Stack gap={4}>
                     <Alert variant="destructive">
                       <AlertTitle>The factory needs you</AlertTitle>

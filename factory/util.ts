@@ -56,11 +56,11 @@ export function gh(args: string[], cwd: string): { ok: boolean; out: string } {
 export interface ExecResult { code: number | null; out: string; err: string }
 
 // Spawn an async process with stdin input and a hard timeout (kills the whole tree on Windows).
-export function exec(cmd: string, args: string[], opts: { cwd: string; input?: string; timeoutMs: number }): Promise<ExecResult> {
+export function exec(cmd: string, args: string[], opts: { cwd: string; input?: string; timeoutMs: number; env?: NodeJS.ProcessEnv }): Promise<ExecResult> {
   return new Promise((resolve) => {
     const win = process.platform === 'win32';
     const q = (a: string) => (win && /[\s"]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a);
-    const p = spawn(cmd, win ? args.map(q) : args, { cwd: opts.cwd, shell: win, windowsHide: true });
+    const p = spawn(cmd, win ? args.map(q) : args, { cwd: opts.cwd, shell: win, windowsHide: true, ...(opts.env ? { env: opts.env } : {}) });
     let out = '', err = '', finished = false;
     const finish = (r: ExecResult) => { if (!finished) { finished = true; clearTimeout(t); resolve(r); } };
     const t = setTimeout(() => {

@@ -22,6 +22,7 @@ export const api = {
   moveTicket: (ticketId: number, move: 'up' | 'down') => call<unknown>(`/api/tickets/${ticketId}/sprint`, { move }),
   start: (id: number) => call<unknown>(`/api/tickets/${id}/start`, {}),
   retry: (id: number) => call<unknown>(`/api/tickets/${id}/retry`, {}),
+  answer: (id: number, questionId: string, answer: string) => call<unknown>(`/api/tickets/${id}/answer`, { questionId, answer }),
   hint: (id: number, text: string, remember = false) => call<unknown>(`/api/tickets/${id}/hint`, { text, remember }),
   settings: (s: { autopilot?: boolean; backend?: string }) => call<unknown>('/api/settings', s),
 };

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { PlusIcon } from '@phosphor-icons/react';
 import {
   Alert, AlertDescription, AlertTitle, Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage, Button,
@@ -6,6 +6,7 @@ import {
 } from '@coditas-ai/sunset-ui';
 import type { BoardResponse, SprintCard } from '../../shared/types.ts';
 import { api, usePoll } from './api.ts';
+import { loadSaved, save, sprintFilterStillValid } from './persist.ts';
 import { FactorySidebar, type View } from './Sidebar.tsx';
 import { Board } from './Board.tsx';
 import { Drawer } from './Drawer.tsx';
@@ -16,12 +17,17 @@ import { PlanningView } from './PlanningView.tsx';
 import { FloorView } from './FloorView.tsx';
 import { NewSprint, PlanWithAI, CompleteSprint } from './SprintModals.tsx';
 
+const VIEWS: string[] = ['board', 'planning', 'floor'];
+const store = typeof window !== 'undefined' ? window.localStorage : undefined;
 const TITLES: Record<View, string> = { board: 'Board', planning: 'Backlog and sprints', floor: 'Factory Floor' };
 
 export function App() {
   const { data: board, error, refresh } = usePoll(api.board, 2500);
-  const [view, setView] = useState<View>('board');
-  const [filter, setFilter] = useState('auto'); // auto = active sprint, else everything
+  // The open view and the selected sprint survive a page reload.
+  const [view, setViewState] = useState<View>(() => loadSaved(store, 'lf.view', 'board', (v) => VIEWS.includes(v)) as View);
+  const [filter, setFilterState] = useState(() => loadSaved(store, 'lf.filter', 'auto')); // auto = active sprint, else everything
+  const setView = (v: View) => { setViewState(v); save(store, 'lf.view', v); };
+  const setFilter = (f: string) => { setFilterState(f); save(store, 'lf.filter', f); };
   const [openId, setOpenId] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
   const [connecting, setConnecting] = useState(false);
@@ -30,6 +36,12 @@ export function App() {
   const [completing, setCompleting] = useState<SprintCard | null>(null);
 
   const sprints = board?.sprints ?? [];
+  // A saved sprint that is gone (completed or removed) falls back to the active one, once the board has loaded.
+  useEffect(() => {
+    if (!board) return;
+    const ok = sprintFilterStillValid(filter, board.sprints.map((x) => x.id));
+    if (ok !== filter) setFilter(ok);
+  }, [board, filter]);
   const cards = board?.tickets ?? [];
   const active = sprints.find((s) => s.status === 'active');
   const selected = filter === 'auto' ? active : sprints.find((s) => String(s.id) === filter);

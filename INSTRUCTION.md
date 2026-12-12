@@ -16,6 +16,11 @@ npm run build
   (for example `openrouter/<vendor>/<model>:free`). The factory tries them in order and falls through when one fails or is rate limited.
 - `claude-cli`: the Claude CLI, for development only.
 
+**Any OpenAI-compatible endpoint.** Set the `llm` block in `factory.json` (`baseUrl`, `model`, and `apiKeyEnv`, the
+name of the environment variable that holds the key), put the key in `.env`, and list `llm/<model>` first in
+`opencode.chain`. Switching to another provider is a change to those three lines. The key is handed to OpenCode by
+reference and is never written to a file or to the repository being worked on.
+
 You can also pick the backend per run with `--backend`, or on the board.
 
 **Secrets.** Copy `.env.example` to `.env` and fill it in. `.env` is never committed.
@@ -24,6 +29,7 @@ You can also pick the backend per run with `--backend`, or on the board.
 | --- | --- |
 | `FACTORY_FLOOR_URL` | Address of the Factory Floor server, for example `http://SERVER:8787` |
 | `FACTORY_TOKEN` | Your team token for Factory Floor |
+| `LLM_API_KEY` | Key for the OpenAI-compatible model in `factory.json` |
 
 Without both, live reporting is switched off and the factory still works.
 
@@ -64,7 +70,20 @@ Where to watch:
 - **Factory Floor tab**: every message sent to the big screen and the server's answer.
 - **Run folder**: `runs/<id>/` holds `status.md`, `events.jsonl`, `cost.csv` and the saved prompts and replies.
 
-## 4. When it needs you
+## 4. When it asks you a question
+
+If the ticket leaves something open that changes what gets built, the manager asks up to three questions, each with options
+and a recommended default, and plans as if you had picked the default. The ticket then shows in **Needs you** with the
+questions at the top of its panel. Click an option or type your own answer.
+
+- If you answer with something other than the default, the manager plans again with your answer.
+- If nobody answers within `questionTimeoutMs` (5 minutes by default, set in `factory.json`), the factory goes with the
+  recommended default.
+- Either way, the question, the answer and who gave it are written to `FACTORY.md`, and answers you gave count as human interventions.
+- Without the board: `node factory/cli.ts answer --run <runId>` lists the open questions, and
+  `node factory/cli.ts answer --run <runId> --question q1 "<answer>"` answers one.
+
+## 5. When it needs you
 
 A ticket in **Needs you** is stuck or has a question. Open it, read why, and either:
 
@@ -74,7 +93,7 @@ A ticket in **Needs you** is stuck or has a question. Open it, read why, and eit
 Retrying continues the same run, and a restarted run resumes where it stopped
 (`node factory/cli.ts run --repo <folder> --resume <runId> --retry-stuck`). You never write code or commit.
 
-## 5. What you get
+## 6. What you get
 
 In the repository the factory worked on:
 

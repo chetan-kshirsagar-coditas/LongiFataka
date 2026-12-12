@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { scanSecrets } from './util.ts';
 import { ticketHints } from './decisions.ts';
+import { loadQuestions, questionLines } from './questions.ts';
 import type { RunState } from '../shared/types.ts';
 
 export const LOGS_DIR = 'factory-logs';
@@ -54,7 +55,7 @@ export interface RunFacts {
   tasks: Array<{ id: string; title: string; done: boolean; stuck: boolean }>;
   tests: { pass: number; total: number };
   gatesFailed: number; gatesRun: number; reviewsRejected: number; reviews: number; guardReverts: number; retries: number;
-  assumptions: string[]; replans: string[]; humanDecisions: string[]; hints: string[];
+  assumptions: string[]; replans: string[]; humanDecisions: string[]; hints: string[]; questions: string[];
   stuck: Array<{ id: string; title: string; reason: string }>;
 }
 
@@ -81,6 +82,7 @@ export function gatherFacts(state: RunState, runDir: string, decisionsText = '')
     replans: (state.replans || []).map((r) => `${r.from} was split into ${r.to.join(', ')}: ${clip(r.reason, 160)}`),
     humanDecisions: decisionsText.split('\n').map((l) => l.replace(/^[-\s]+/, '').trim()).filter((l) => l && !/^For (every project|this project|this ticket)/.test(l)).map((l) => clip(l, 200)),
     hints: ticketHints(ticket).map((h) => clip(h, 200)),
+    questions: questionLines(loadQuestions(runDir)).map((l) => clip(l, 300)),
     stuck: state.stuck.map((s) => ({ id: s.id, title: s.title, reason: clip(s.reason, 240) })),
   };
 }
@@ -122,9 +124,10 @@ export function runBlock(f: RunFacts): string {
   L.push(`- Tasks: ${f.tasks.filter((t) => t.done).length} of ${f.tasks.length} done`);
   for (const t of f.tasks) L.push(`  - [${t.done ? 'x' : ' '}] ${t.id} ${t.title}${t.stuck ? ' (stuck)' : ''}`);
   L.push(`- Tests: ${f.tests.pass} of ${f.tests.total} passing; ${f.gatesFailed} of ${f.gatesRun} gate runs failed and were sent back; reviewer rejected ${f.reviewsRejected} of ${f.reviews} reviews; ${f.guardReverts} guarded edits reverted; ${f.retries} retries`);
-  if (f.assumptions.length || f.replans.length || f.humanDecisions.length) {
+  if (f.assumptions.length || f.replans.length || f.humanDecisions.length || f.questions.length) {
     L.push('- Decisions and why:');
     for (const a of f.assumptions) L.push(`  - Assumed: ${a}`);
+    for (const q of f.questions) L.push(`  - ${q}`);
     for (const r of f.replans) L.push(`  - Replanned: ${r}`);
     for (const d of f.humanDecisions) L.push(`  - A person decided: ${d}`);
   }
