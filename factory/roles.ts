@@ -11,6 +11,7 @@ export interface Ctx {
   decisions?: string;
   framework?: Framework | null;   // tester: the repo's test framework
   maxTests?: number;              // tester: most tests per set
+  tree?: string;                  // tester and builder: the real file list, scripts and test folders (computed, not model-written)
   files?: string;        // builder: current content of the files the task names, so it need not explore
   taskTests?: string[];  // builder: this task's test files, the only tests it should run itself
 }
@@ -33,6 +34,9 @@ Produce:
 ${JSON_ONLY}
 Shape: {"repoMap":"...","commands":{"install":"","build":"","test":"","lint":"","e2e":""},"interfaces":"markdown contract","tasks":[{"id":"t1","title":"","criteria":[""]}],"blockers":[],"assumptions":[],"questions":[]}`;
 
+// The repo as git sees it right now. Paths in this block are real; paths anywhere else may be a guess.
+export const treeBlock = (tree?: string): string => (tree?.trim() ? `\nFILES IN THE REPO (factual, from git right now: use these exact paths and folders, and never invent a path that is not here unless you are creating it):\n${tree.trim()}\n` : '');
+
 export const DEFAULT_MAX_TESTS = 5;
 
 // Writing tests is the slowest call of a run (the model has to generate every line), so the tester gets a size budget.
@@ -47,7 +51,7 @@ ${criteria(task)}
 REPO MAP:
 ${repoMap}
 Test command: ${commands.test}
-${contractBlock(ctx.contract)}${decisionsBlock(ctx.decisions)}${frameworkBlock(ctx.framework)}${sizeLimitBlock(ctx.maxTests ?? DEFAULT_MAX_TESTS)}
+${contractBlock(ctx.contract)}${decisionsBlock(ctx.decisions)}${frameworkBlock(ctx.framework)}${treeBlock(ctx.tree)}${sizeLimitBlock(ctx.maxTests ?? DEFAULT_MAX_TESTS)}
 Import and call the code under test ONLY through the paths and names in the INTERFACE CONTRACT. If the contract does not define something a criterion needs, test it through public behaviour (HTTP, CLI, rendered UI) instead of guessing a name.
 Write TWO sets of tests using the repo's existing test framework and conventions:
 A) VISIBLE tests: create them inside the repo (working directory) in the normal test location. Cover each criterion.
@@ -87,7 +91,7 @@ ${criteria(task)}
 REPO MAP:
 ${repoMap}
 Commands: ${JSON.stringify(commands)}
-${contractBlock(ctx.contract)}${decisionsBlock(ctx.decisions)}${ctx.files?.trim() ? `\nFILES FOR THIS TASK (current content):\n${ctx.files}\n` : ''}
+${contractBlock(ctx.contract)}${decisionsBlock(ctx.decisions)}${treeBlock(ctx.tree)}${ctx.files?.trim() ? `\nFILES FOR THIS TASK (current content):\n${ctx.files}\n` : ''}
 RULES (must follow):
 ${rules}
 - Do NOT edit existing test files. You may add new tests.

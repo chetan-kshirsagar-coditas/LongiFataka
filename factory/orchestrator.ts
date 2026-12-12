@@ -14,6 +14,7 @@ import { alreadySatisfied, diagnoseTestRun, relocateHiddenTests } from './redche
 import { dropMetaTasks } from './plan.ts';
 import { guardReadOnly } from './guard.ts';
 import { detectTestFramework } from './testframework.ts';
+import { repoTree } from './tree.ts';
 import { DEFAULT_QUESTION_TIMEOUT_MS, answersBlock, loadQuestions, needsReplan, normalizeQuestions, openCount, saveQuestions, waitForAnswers } from './questions.ts';
 import { loadRuleFiles, rulesFor, filePack, pathsIn, reviewDiff, fitText, share } from './context.ts';
 import { AGENT_NAMES, agentLabel } from '../web/src/agents.ts';
@@ -258,7 +259,7 @@ export async function runFactory(opts: RunOptions): Promise<RunState> {
       // Hidden tests go in a folder per task: the gates copy in hidden/<task id>/ for every finished task plus this one.
       fs.rmSync(path.join(hiddenDir, task.id), { recursive: true, force: true });
       fs.mkdirSync(path.join(hiddenDir, task.id), { recursive: true });
-      const testerPrompt = R.testerPrompt(task, repoMap, path.join(hiddenDir, task.id), commands, { ...ctx(), framework: detectTestFramework(repo), maxTests: cfg.testerMaxTests });
+      const testerPrompt = R.testerPrompt(task, repoMap, path.join(hiddenDir, task.id), commands, { ...ctx(), framework: detectTestFramework(repo), maxTests: cfg.testerMaxTests, tree: repoTree(repo) });
       const revertNonTestEdits = () => {
         for (const f of porcelain()) {
           if (isTestFile(f)) continue;
@@ -307,7 +308,7 @@ export async function runFactory(opts: RunOptions): Promise<RunState> {
           state.stuckOn = attempt > 1 || initialFeedback ? `task ${task.id}: attempt ${attempt}/${attempts}` : '';
           const taskTests = state.testFiles?.[task.id] || [];
           const files = filePack(repo, [...pathsIn([state.interfaces || '', task.title, ...task.criteria].join('\n')), ...taskTests], share(cfg, 'files'));
-          const bctx = { ...ctx(), taskTests, files };
+          const bctx = { ...ctx(), taskTests, files, tree: repoTree(repo) };
           const fb = fitText(feedback, share(cfg, 'feedback'), 'failure output');
           const b = await agent('builder', R.builderPrompt(task, repoMap, commands, fb, rulesForTask(task), bctx), session && fb ? { session, prompt: R.builderRetryPrompt(fb, bctx) } : undefined);
           session = b.sessionId;
