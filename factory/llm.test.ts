@@ -51,11 +51,12 @@ test('opencode waits long enough between tries for a restarting GPU, the Claude 
 // Models the organisers allow on the team's OpenRouter credit; any other name is refused by their key.
 const OPENROUTER_ALLOWED = ['deepseek/deepseek-v4.1-flash', 'z-ai/glm-5.3-flash', 'qwen/qwen4-35b-a3b', 'meta/muse-ember'];
 
-test('the chain uses only allowed models and always ends with the team model, calls time out within 15 minutes, and questions wait a few minutes', () => {
+test('the chain uses only models the organisers allow, calls time out within 15 minutes, and questions wait a few minutes', () => {
   const cfg = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '..', 'factory.json'), 'utf8'));
   const chain: string[] = cfg.opencode.chain;
-  assert.equal(chain[chain.length - 1], 'llm/' + cfg.llm.model, 'the team model is the last resort, so runs keep going when the OpenRouter credit runs out');
-  for (const m of chain.slice(0, -1)) assert.ok(m.startsWith('openrouter/') && OPENROUTER_ALLOWED.includes(m.slice('openrouter/'.length)), m);
+  assert.ok(chain.length >= 1);
+  for (const m of chain) assert.ok(m === 'llm/' + cfg.llm.model || (m.startsWith('openrouter/') && OPENROUTER_ALLOWED.includes(m.slice('openrouter/'.length))), m);
+  assert.equal(new Set(chain).size, chain.length, 'no model twice');
   assert.ok(cfg.timeoutMs >= 180000 && cfg.timeoutMs <= 900000, String(cfg.timeoutMs)); // up to 15 min: the shared model slows down a lot under load
   assert.ok(cfg.questionTimeoutMs >= 60000 && cfg.questionTimeoutMs <= 300000, String(cfg.questionTimeoutMs));
 });

@@ -21,9 +21,9 @@ name of the environment variable that holds the key), put the key in `.env`, and
 `opencode.chain`. Switching to another provider is a change to those three lines. The key is handed to OpenCode by
 reference and is never written to a file or to the repository being worked on.
 
-The chain is tried in order for every call. It currently starts with `openrouter/deepseek/deepseek-v4.1-flash` (team OpenRouter credit,
-key stored with `opencode auth login` and as `OPENROUTER_API_KEY` in `.env`) and ends with the team model, which takes over
-when the credit runs out.
+The chain is tried in order for every call. It is currently `openrouter/deepseek/deepseek-v4.1-flash`, then
+`openrouter/z-ai/glm-5.3-flash`, both on the team's OpenRouter credit (key stored with `opencode auth login` and as
+`OPENROUTER_API_KEY` in `.env`). The `llm` block (the team GPU model) stays configured and can be put back in the chain.
 
 You can also pick the backend per run with `--backend`, or on the board.
 

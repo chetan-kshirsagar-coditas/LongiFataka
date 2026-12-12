@@ -15,7 +15,7 @@
   "opencode": {
     "chain": [
       "openrouter/deepseek/deepseek-v4.1-flash",
-      "llm/qwen3-coder-next"
+      "openrouter/z-ai/glm-5.3-flash"
     ]
   },
   "contextTokens": {
