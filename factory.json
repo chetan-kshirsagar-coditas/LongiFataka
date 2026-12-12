@@ -2,7 +2,7 @@
   "team": "longifataka",
   "backend": "opencode",
   "retries": 3,
-  "timeoutMs": 900000,
+  "timeoutMs": 360000,
   "statusEveryMs": 180000,
   "claude-cli": {
     "default": "opus",
@@ -14,11 +14,7 @@
   },
   "opencode": {
     "chain": [
-      "llm/qwen3-coder-next",
-      "openrouter/google/gemma-4-31b-it:free",
-      "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free",
-      "openrouter/nvidia/nemotron-3.5-super-vl:free",
-      "openrouter/recursive/flint-v1.1:free"
+      "llm/qwen3-coder-next"
     ]
   },
   "contextTokens": {
@@ -31,6 +27,6 @@
     "context": 131072,
     "output": 8192
   },
-  "questionTimeoutMs": 300000,
+  "questionTimeoutMs": 180000,
   "testerMaxTests": 5
 }

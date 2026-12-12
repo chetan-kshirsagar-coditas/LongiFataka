@@ -96,3 +96,16 @@ test('the tester gets a size budget: at most 5 tests per set by default, compact
   assert.match(R.testerPrompt(task, 'map', '/h', { test: 'npm test' }, { maxTests: 3 }), /at most 3 tests in the visible set and at most 3 in the hidden set/);
   assert.equal(R.DEFAULT_MAX_TESTS, 5);
 });
+
+test('the manager must ask, not assume, when the ticket says a person decides or leaves visible behaviour open', () => {
+  const p = R.managerPrompt('t');
+  assert.match(p, /if the ticket says a person decides something/);
+  assert.match(p, /do NOT assume: ask it in "questions"/);
+  assert.match(p, /what invalid input does/);
+});
+
+test('the tester asserts only what the criteria state or clearly imply', () => {
+  const p = R.testerPrompt({ id: 't1', title: 'T', criteria: ['a'] }, 'map', '/h', { test: 'npm test' });
+  assert.match(p, /Assert ONLY what a criterion states or clearly implies/);
+  assert.match(p, /never invent a boundary, limit, error type or output format/);
+});

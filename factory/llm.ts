@@ -93,7 +93,12 @@ const opencode: Backend = async (cfg, _role, prompt, cwd) => {
 const BACKENDS: Record<string, Backend> = { 'claude-cli': claudeCli, opencode };
 export const canResume = (cfg: FactoryConfig): boolean => cfg.backend === 'claude-cli';
 
-// Retries with backoff; opencode falls through its model chain inside the backend.
+// How long to wait before the next try. The team endpoint recovers from a restarting GPU (502/503) in 10 to 20 s, so for
+// opencode a short exponential backoff would burn all attempts before it is back; the Claude CLI keeps the short one.
+export const retryDelayMs = (backend: string, attempt: number): number => (backend === 'opencode' ? 15000 : 2000 * 2 ** attempt);
+
+// Retries with backoff; opencode falls through its model chain inside the backend (a chain of one is just retried).
+
 export async function callAgent(cfg: FactoryConfig, role: Role, prompt: string, cwd: string, o: CallOptions = {}, attempts = 3): Promise<AgentResult> {
   const fn = BACKENDS[cfg.backend];
   if (!fn) throw new Error('unknown backend ' + cfg.backend);
@@ -106,7 +111,7 @@ export async function callAgent(cfg: FactoryConfig, role: Role, prompt: string, 
       err = e;
       // A session that cannot be resumed (expired, wrong folder) must not burn the remaining attempts.
       if (opts.resumeSession) throw e;
-      await sleep(2000 * 2 ** i);
+      await sleep(retryDelayMs(cfg.backend, i));
     }
   }
   throw err;
