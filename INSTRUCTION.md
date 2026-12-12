@@ -21,6 +21,10 @@ name of the environment variable that holds the key), put the key in `.env`, and
 `opencode.chain`. Switching to another provider is a change to those three lines. The key is handed to OpenCode by
 reference and is never written to a file or to the repository being worked on.
 
+The chain is tried in order for every call. It currently starts with `openrouter/deepseek/deepseek-v4.1-flash` (team OpenRouter credit,
+key stored with `opencode auth login` and as `OPENROUTER_API_KEY` in `.env`) and ends with the team model, which takes over
+when the credit runs out.
+
 You can also pick the backend per run with `--backend`, or on the board.
 
 **Secrets.** Copy `.env.example` to `.env` and fill it in. `.env` is never committed.
