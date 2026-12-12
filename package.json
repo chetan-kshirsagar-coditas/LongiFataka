@@ -1,0 +1,34 @@
+{
+  "name": "longifataka",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p web/tsconfig.json",
+    "build": "vite build web",
+    "dev:web": "vite web",
+    "start": "node server/server.ts",
+    "factory": "node factory/cli.ts",
+    "lint": "eslint web/src --max-warnings=0",
+    "test": "node --test factory/*.test.ts web/ui.test.ts",
+    "floor:dummy": "node factory/dummy-floor.ts"
+  },
+  "dependencies": {
+    "@coditas-ai/sunset-ui": "0.18.0",
+    "@phosphor-icons/react": "^2.1.10",
+    "motion": "^15.0.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "recharts": "^3.11.3"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "eslint": "^9.39.5",
+    "typescript": "^5.9.0",
+    "typescript-eslint": "^8.75.0",
+    "vite": "^7.0.0"
+  }
+}

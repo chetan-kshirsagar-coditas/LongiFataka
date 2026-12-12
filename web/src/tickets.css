@@ -1,0 +1,152 @@
+/* Board and ticket look: our own design (not Sunset's sealed components), so it carries its own palette. */
+
+.lf {
+  --ink: #16181d; --ink-2: #4b5563; --ink-3: #8a93a3; --line: #e8eaef; --paper: #ffffff; --wash: #f5f6f9;
+  --queued: #64748b; --planning: #0891b2; --building: #6366f1; --review: #d97706; --merged: #059669; --attention: #e11d48;
+  --queued-soft: #eef1f5; --planning-soft: #e3f6fa; --building-soft: #ececfe; --review-soft: #fdf1dc; --merged-soft: #def6ec; --attention-soft: #fde7ec;
+  --a-manager: #7c3aed; --a-tester: #0d9488; --a-builder: #ea580c; --a-reviewer: #db2777; --a-supervisor: #2563eb;
+  color: var(--ink); font-family: var(--sunset-font-inter, system-ui, sans-serif); font-size: 14px;
+}
+.lf button, .lf input, .lf select { font-family: inherit; }
+
+/* state colour per column / card (set once, used by everything below) */
+.lf .s-backlog { --c: var(--queued); --soft: var(--queued-soft); }
+.lf .s-planning { --c: var(--planning); --soft: var(--planning-soft); }
+.lf .s-building { --c: var(--building); --soft: var(--building-soft); }
+.lf .s-review { --c: var(--review); --soft: var(--review-soft); }
+.lf .s-done { --c: var(--merged); --soft: var(--merged-soft); }
+.lf .s-attention { --c: var(--attention); --soft: var(--attention-soft); }
+
+/* ---- toolbar */
+.lf .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
+.lf .search { display: block; position: relative; flex: 1 1 260px; max-width: 380px; }
+.lf .search input {
+  width: 100%; height: 38px; box-sizing: border-box; padding: 0 12px 0 36px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper);
+  font: inherit; font-size: 13.5px; color: var(--ink); outline: none; transition: border-color .15s, box-shadow .15s;
+}
+.lf .search input:focus { border-color: var(--building); box-shadow: 0 0 0 3px var(--building-soft); }
+.lf .search svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--ink-3); }
+.lf .chip {
+  display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--paper); font: inherit; font-size: 13px; font-weight: 500; color: var(--ink-2); cursor: pointer; transition: all .15s;
+}
+.lf .chip:hover { border-color: #cfd3dc; color: var(--ink); }
+.lf .chip[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.lf .chip .n { font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--wash); color: var(--ink-2); }
+.lf .chip[aria-pressed=true] .n { background: rgba(255,255,255,.18); color: #fff; }
+.lf .chip .d { width: 7px; height: 7px; border-radius: 50%; background: var(--c); }
+.lf .pick { height: 32px; border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; background: var(--paper); font: inherit; font-size: 13px; color: var(--ink-2); }
+
+/* ---- board */
+.lf .scroll { overflow-x: auto; padding-bottom: 8px; }
+.lf .cols { display: grid; grid-template-columns: repeat(6, minmax(236px, 1fr)); gap: 12px; min-width: 1480px; align-items: start; }
+.lf .col { background: var(--wash); border-radius: 16px; padding: 10px; min-height: 120px; }
+.lf .col-head { display: flex; align-items: center; gap: 9px; padding: 6px 6px 12px; }
+.lf .col-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 4px var(--soft); }
+.lf .col-title { font-weight: 650; font-size: 13.5px; letter-spacing: .01em; }
+.lf .col-count { margin-left: auto; font-size: 12px; font-weight: 650; min-width: 24px; text-align: center; padding: 2px 8px; border-radius: 999px; background: var(--soft); color: var(--c); }
+.lf .col-sub { padding: 0 6px 10px; font-size: 12px; color: var(--ink-3); margin-top: -8px; }
+.lf .stack { display: flex; flex-direction: column; gap: 10px; }
+.lf .empty { padding: 22px 8px; text-align: center; font-size: 12.5px; color: var(--ink-3); border: 1.5px dashed var(--line); border-radius: 12px; }
+
+/* ---- ticket card */
+.lf .tk {
+  position: relative; display: block; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer;
+  background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 13px 14px 12px 17px; overflow: hidden;
+  box-shadow: 0 1px 2px rgba(20, 24, 40, .04); transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+}
+.lf .tk::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--c); }
+.lf .tk:hover { transform: translateY(-2px); box-shadow: 0 8px 22px rgba(20, 24, 40, .10); border-color: color-mix(in srgb, var(--c) 35%, var(--line)); }
+.lf .tk:focus-visible { outline: 2px solid var(--building); outline-offset: 2px; }
+.lf .tk.is-attention { background: linear-gradient(180deg, var(--attention-soft), var(--paper) 55%); border-color: color-mix(in srgb, var(--attention) 28%, var(--line)); }
+.lf .tk.is-running::after {
+  content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2px;
+  background: linear-gradient(90deg, transparent, var(--c), transparent); background-size: 50% 100%; background-repeat: no-repeat;
+  animation: lf-sweep 1.8s linear infinite;
+}
+@keyframes lf-sweep { from { background-position: -60% 0; } to { background-position: 160% 0; } }
+
+.lf .tk-top { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.lf .key { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; font-weight: 700; padding: 2px 7px; border-radius: 6px; background: var(--soft); color: var(--c); }
+.lf .proj { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--ink-3); min-width: 0; }
+.lf .proj span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lf .state { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 650; color: var(--c); white-space: nowrap; }
+.lf .pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--c); animation: lf-pulse 1.4s ease-out infinite; }
+@keyframes lf-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--c) 55%, transparent); } 100% { box-shadow: 0 0 0 9px transparent; } }
+
+.lf .tk-title { font-size: 14px; line-height: 1.38; font-weight: 600; letter-spacing: -.005em; margin: 0 0 11px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* tasks as segments: done, current (shimmer), stuck, waiting */
+.lf .seg { display: flex; gap: 3px; margin-bottom: 10px; }
+.lf .seg i { flex: 1; height: 5px; border-radius: 3px; background: var(--line); }
+.lf .seg i.d { background: var(--merged); }
+.lf .seg i.x { background: var(--attention); }
+.lf .seg i.c { background: var(--c); animation: lf-blink 1.2s ease-in-out infinite; }
+@keyframes lf-blink { 50% { opacity: .35; } }
+
+.lf .pills { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 11px; }
+.lf .pill { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 7px; font-size: 11.5px; font-weight: 600; background: var(--wash); color: var(--ink-2); white-space: nowrap; }
+.lf .pill.ok { background: var(--merged-soft); color: var(--merged); }
+.lf .pill.warn { background: var(--review-soft); color: var(--review); }
+.lf .pill.bad { background: var(--attention-soft); color: var(--attention); }
+.lf .pill.info { background: var(--building-soft); color: var(--building); }
+
+.lf .why { font-size: 12px; line-height: 1.4; color: var(--attention); background: var(--attention-soft); border-radius: 8px; padding: 6px 9px; margin-bottom: 11px; }
+
+.lf .tk-foot { display: flex; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-3); }
+.lf .when { margin-left: auto; white-space: nowrap; }
+.lf .prlink { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 7px; background: var(--wash); color: var(--ink-2); font-weight: 600; text-decoration: none; transition: background .15s, color .15s; }
+.lf .prlink:hover { background: var(--ink); color: #fff; }
+
+/* agent avatar: a gradient disc with the agent's initial, a ring that spins while it works */
+.lf .av { position: relative; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: #fff; font-size: 11px; font-weight: 700; flex: none;
+  background: linear-gradient(135deg, var(--ac), color-mix(in srgb, var(--ac) 60%, #000)); }
+.lf .av.lg { width: 34px; height: 34px; font-size: 14px; }
+.lf .av.work::after { content: ''; position: absolute; inset: -3px; border-radius: 50%; border: 2px solid transparent; border-top-color: var(--ac); animation: lf-spin 1s linear infinite; }
+@keyframes lf-spin { to { transform: rotate(360deg); } }
+.lf .ag { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; color: var(--ink-2); }
+.lf .a-manager { --ac: var(--a-manager); } .lf .a-tester { --ac: var(--a-tester); } .lf .a-builder { --ac: var(--a-builder); }
+.lf .a-reviewer { --ac: var(--a-reviewer); } .lf .a-supervisor { --ac: var(--a-supervisor); }
+
+/* ---- ticket detail */
+.lf-hero { margin: -4px -4px 18px; padding: 18px 18px 16px; border-radius: 16px; color: var(--ink);
+  background: linear-gradient(135deg, var(--soft), #ffffff 70%); border: 1px solid color-mix(in srgb, var(--c) 22%, var(--line)); }
+.lf-hero .row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.lf-hero .big-state { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 13px; padding: 5px 12px; border-radius: 999px; background: var(--c); color: #fff; }
+.lf-hero .big-state .pulse { background: #fff; --c: #fff; }
+.lf-hero h2 { margin: 12px 0 14px; font-size: 21px; line-height: 1.25; letter-spacing: -.01em; font-weight: 700; }
+.lf-hero .meters { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.lf-hero .meter { background: rgba(255,255,255,.75); border: 1px solid var(--line); border-radius: 12px; padding: 9px 12px; }
+.lf-hero .meter b { display: block; font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
+.lf-hero .meter span { font-size: 11.5px; color: var(--ink-3); }
+@media (max-width: 60rem) { .lf-hero .meters { grid-template-columns: repeat(2, 1fr); } }
+
+/* plan as a vertical stepper */
+.lf .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.lf .step { position: relative; display: grid; grid-template-columns: 30px 1fr; gap: 12px; padding-bottom: 16px; }
+.lf .step::before { content: ''; position: absolute; left: 14px; top: 30px; bottom: 0; width: 2px; background: var(--line); }
+.lf .step:last-child::before { display: none; }
+.lf .step.done::before { background: var(--merged); }
+.lf .dot { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--wash); color: var(--ink-3); font-size: 12px; font-weight: 700; border: 2px solid var(--line); z-index: 1; }
+.lf .step.done .dot { background: var(--merged); border-color: var(--merged); color: #fff; }
+.lf .step.cur .dot { background: var(--paper); border-color: var(--building); color: var(--building); animation: lf-pulse 1.4s ease-out infinite; --c: var(--building); }
+.lf .step.bad .dot { background: var(--attention); border-color: var(--attention); color: #fff; }
+.lf .step h4 { margin: 4px 0 6px; font-size: 14px; font-weight: 650; }
+.lf .step ul { margin: 0; padding-left: 18px; color: var(--ink-2); font-size: 12.5px; line-height: 1.5; }
+.lf .step .tag { font-size: 11px; font-weight: 600; margin-left: 8px; padding: 1px 7px; border-radius: 6px; background: var(--wash); color: var(--ink-3); }
+
+.lf .side-card { border: 1px solid var(--line); border-radius: 14px; padding: 4px 14px; background: var(--paper); }
+.lf .kv { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.lf .kv:last-child { border-bottom: 0; }
+.lf .kv > span:first-child { color: var(--ink-3); }
+.lf .kv > :last-child { font-weight: 600; text-align: right; min-width: 0; overflow-wrap: anywhere; }
+.lf .kv a { color: var(--building); text-decoration: none; }
+.lf .kv a:hover { text-decoration: underline; }
+.lf .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+
+@media (prefers-reduced-motion: reduce) { .lf *, .lf *::before, .lf *::after { animation: none !important; transition: none !important; } }
+
+/* let cards shrink to their column instead of pushing past it */
+.lf .col, .lf .stack, .lf .tk { min-width: 0; box-sizing: border-box; max-width: 100%; }
+.lf .tk-title, .lf .why { overflow-wrap: anywhere; }
+.lf .tk-foot { flex-wrap: wrap; row-gap: 6px; }

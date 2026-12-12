@@ -1,0 +1,25 @@
+/* Layout wrappers for the Sunset screens. The board and ticket look is in tickets.css. */
+
+/* Sidebar groups that hold form controls rather than menu items. */
+.side-pad { padding: 0 var(--sunset-space-2); }
+
+
+.prewrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.criteria { margin: var(--sunset-space-1) 0 0; padding-left: var(--sunset-space-4); }
+
+.sprint-goal { max-width: 28rem; min-width: 0; }
+.sprint-progress { width: 10rem; }
+
+.row-controls { display: contents; }
+
+/* ---- ticket detail: description and plan on the left, Jira-style details panel on the right */
+.issue { display: grid; grid-template-columns: minmax(0, 1fr) 17rem; gap: var(--sunset-space-6); align-items: start; }
+.issue-main { min-width: 0; }
+.issue-side { min-width: 0; position: sticky; top: 0; }
+.issue-keyline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sunset-space-2); }
+.mono { font-family: var(--sunset-font-geist-mono); overflow-wrap: anywhere; }
+@media (max-width: 56rem) {
+  .issue { grid-template-columns: minmax(0, 1fr); }
+  .issue-side { position: static; }
+}

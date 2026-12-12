@@ -1,0 +1,19 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# dependencies and build output
+node_modules/
+web/dist/
+
+# runtime data of the board and the runs
+board/
+runs/
+workspaces/
+decisions/*
+!decisions/.gitkeep
+*.log
+
+# internal login-service rules: used locally, not published
+rules/potato.md
