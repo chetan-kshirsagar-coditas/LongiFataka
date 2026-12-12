@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { callAgent } from '../factory/llm.ts';
-import { loadEnv, floorTarget, readFloorLog, FLOOR_LOG } from '../factory/floor.ts';
+import { loadEnv, floorTarget, readFloorLog, reportingEnv, postFloor, STAGES, FLOOR_LOG } from '../factory/floor.ts';
+import { idleEvent, lastReportedStatus, shouldSendIdle } from '../factory/idle.ts';
 import { DEFAULT_QUESTION_TIMEOUT_MS, answerQuestion, loadQuestions, openCount } from '../factory/questions.ts';
 import { extractJson } from '../factory/util.ts';
 import { epicPrompt } from '../factory/roles.ts';
@@ -21,15 +22,16 @@ const CLI = path.join(ROOT, 'factory', 'cli.ts');
 const PORT = Number(process.env.PORT) || 4747;
 fs.mkdirSync(path.join(BOARD, 'tickets'), { recursive: true });
 
-interface Db { next: number; nextProject: number; nextSprint: number; nextOrder: number; autopilot: boolean; backend: string; projects: Project[]; sprints: Sprint[]; tickets: Ticket[] }
+interface Db { next: number; nextProject: number; nextSprint: number; nextOrder: number; autopilot: boolean; floorReporting: boolean; backend: string; projects: Project[]; sprints: Sprint[]; tickets: Ticket[] }
 
 const readJson = <T>(f: string): T | null => { try { return JSON.parse(fs.readFileSync(f, 'utf8')) as T; } catch { return null; } };
 const readTxt = (f: string): string => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
 const dbFile = path.join(BOARD, 'db.json');
-const db: Db = Object.assign({ next: 1, nextProject: 1, nextSprint: 1, nextOrder: 1, autopilot: false, backend: 'claude-cli', projects: [], sprints: [], tickets: [] }, readJson<Partial<Db>>(dbFile) || {});
+const db: Db = Object.assign({ next: 1, nextProject: 1, nextSprint: 1, nextOrder: 1, autopilot: false, floorReporting: true, backend: 'claude-cli', projects: [], sprints: [], tickets: [] }, readJson<Partial<Db>>(dbFile) || {});
 for (const t of db.tickets) if (t.order == null) t.order = db.nextOrder++;
 const save = () => fs.writeFileSync(dbFile, JSON.stringify(db, null, 2));
 const procs = new Map<number, ChildProcess>();
+const reporting = new Map<number, boolean>(); // per running ticket: does its run report to Factory Floor itself?
 const stateOf = (t: Ticket): RunState | null => (t.runId ? readJson<RunState>(path.join(RUNS, t.runId, 'state.json')) : null);
 
 // Recover after a server restart: runs that never finished are "interrupted".
@@ -69,9 +71,10 @@ function start(t: Ticket, retry: boolean): void {
   if (proj) { args.push('--merge', proj.merge); if (proj.deployCommand) args.push('--deploy', proj.deployCommand); }
   if (retry) args.push('--retry-stuck');
   const out = fs.openSync(path.join(BOARD, 'tickets', `${t.id}.log`), 'a');
-  const child = spawn(process.execPath, args, { stdio: ['ignore', out, out], windowsHide: true });
+  const child = spawn(process.execPath, args, { stdio: ['ignore', out, out], windowsHide: true, env: reportingEnv(db.floorReporting !== false) });
   procs.set(t.id, child);
-  child.on('exit', () => { procs.delete(t.id); });
+  reporting.set(t.id, db.floorReporting !== false && !!floorTarget());
+  child.on('exit', () => { procs.delete(t.id); reporting.delete(t.id); });
   save();
 }
 
@@ -149,6 +152,21 @@ function serveStatic(urlPath: string, res: http.ServerResponse): void {
   fs.createReadStream(file).pipe(res);
 }
 
+// Factory Floor heartbeat while no run is reporting (idle, between tickets, waiting on a person). A reporting run sends its own.
+async function idleBeat(first = false): Promise<void> {
+  const target = floorTarget();
+  const reportingRunActive = [...reporting.values()].some(Boolean);
+  if (!target || !shouldSendIdle({ configured: true, on: db.floorReporting !== false, reportingRunActive })) return;
+  const lastStatus = lastReportedStatus(readFloorLog(FLOOR_LOG, 20));
+  const needYou = db.tickets.filter((t) => columnOf(t, stateOf(t)) === 'attention').length;
+  const ev = idleEvent({ needYou, lastStatus });
+  if (!ev) return;
+  if (first) await postFloor(target, { type: 'pipeline', stages: STAGES }, { run: 'board' }); // the tile learns our stages as soon as the board starts
+  await postFloor(target, ev, { run: 'board' });
+}
+setTimeout(() => void idleBeat(true), 5000);
+setInterval(() => void idleBeat(), 60000);
+
 http.createServer(async (req, res) => {
   const url = new URL(req.url || '/', 'http://x');
   const send = (o: unknown, code = 200) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
@@ -156,13 +174,14 @@ http.createServer(async (req, res) => {
     if (!url.pathname.startsWith('/api/')) return serveStatic(url.pathname, res);
 
     if (url.pathname === '/api/board') {
-      const body: BoardResponse = { autopilot: db.autopilot, backend: db.backend, busy: procs.size > 0, projects: db.projects, sprints: db.sprints.map(sprintCard), tickets: db.tickets.map(cardOf) };
+      const body: BoardResponse = { autopilot: db.autopilot, floorReporting: db.floorReporting !== false, backend: db.backend, busy: procs.size > 0, projects: db.projects, sprints: db.sprints.map(sprintCard), tickets: db.tickets.map(cardOf) };
       return send(body);
     }
     if (url.pathname === '/api/floor') {
       // What the factory sent to Factory Floor and what it answered. The token is never part of this.
       const target = floorTarget();
-      const body: FloorResponse = { enabled: !!target, endpoint: target?.url || '', messages: readFloorLog(FLOOR_LOG, 300) };
+      const on = db.floorReporting !== false;
+      const body: FloorResponse = { enabled: !!target && on, configured: !!target, on, endpoint: target?.url || '', messages: readFloorLog(FLOOR_LOG, 300) };
       return send(body);
     }
     if (url.pathname === '/api/tickets' && req.method === 'POST') {
@@ -267,6 +286,7 @@ http.createServer(async (req, res) => {
     if (url.pathname === '/api/settings' && req.method === 'POST') {
       const b = await readBody(req);
       if (typeof b.autopilot === 'boolean') db.autopilot = b.autopilot;
+      if (typeof b.floorReporting === 'boolean') db.floorReporting = b.floorReporting;
       if (b.backend === 'claude-cli' || b.backend === 'opencode') db.backend = b.backend;
       save();
       return send({ ok: true });

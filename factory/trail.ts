@@ -80,7 +80,7 @@ export function gatherFacts(state: RunState, runDir: string, decisionsText = '')
     retries: events.filter((e) => e.type === 'retry').length,
     assumptions: (Array.isArray(plan.assumptions) ? plan.assumptions : []).map((a: unknown) => clip(String(a), 200)),
     replans: (state.replans || []).map((r) => `${r.from} was split into ${r.to.join(', ')}: ${clip(r.reason, 160)}`),
-    humanDecisions: decisionsText.split('\n').map((l) => l.replace(/^[-\s]+/, '').trim()).filter((l) => l && !/^For (every project|this project|this ticket)/.test(l)).map((l) => clip(l, 200)),
+    humanDecisions: decisionsText.split('\n').map((l) => l.replace(/^[-\s]+/, '').trim()).filter((l) => l && !/^#/.test(l) && !/^Binding for every agent/i.test(l) && !/^For (every project|this project|this ticket)/.test(l)).map((l) => clip(l, 200)),
     hints: ticketHints(ticket).map((h) => clip(h, 200)),
     questions: questionLines(loadQuestions(runDir)).map((l) => clip(l, 300)),
     stuck: state.stuck.map((s) => ({ id: s.id, title: s.title, reason: clip(s.reason, 240) })),

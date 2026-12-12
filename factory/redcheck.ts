@@ -46,6 +46,13 @@ export function diagnoseTestRun(out: string, repoRoot: string, counts: TestCount
   return [...new Set(problems)];
 }
 
+// A task whose new tests already pass, once an earlier task of this run has built things, is already satisfied. Calling the
+// builder and reviewer for it would only burn minutes ("implementation already complete"). The first task of a run is never
+// skipped this way: tests that pass with no new code at all are more likely empty than right. The final regression still runs.
+export function alreadySatisfied(run: { ok: boolean }, counts: TestCounts | null, tasksDone: number): boolean {
+  return run.ok && !!counts && counts.total > 0 && counts.pass === counts.total && tasksDone > 0;
+}
+
 // ---- deterministic repair for the most common mistake of weaker models: a hidden test written in the wrong folder,
 // so its relative imports climb out of the repo (a root-level test importing ../src/index.js). The file is moved down
 // into test/ (deeper if needed), where the same imports resolve. The hidden folder is laid out like the repo root.

@@ -1,5 +1,6 @@
 // Role prompts. Written short and explicit so weaker/free models can follow them.
 import type { Commands, Task } from '../shared/types.ts';
+import { frameworkBlock, type Framework } from './testframework.ts';
 
 const JSON_ONLY = 'Finish your reply with ONE JSON object in a ```json fenced block, exactly in the shape requested. No text after it.';
 const criteria = (t: Task) => t.criteria.map((c, i) => `${i + 1}. ${c}`).join('\n');
@@ -8,6 +9,8 @@ const criteria = (t: Task) => t.criteria.map((c, i) => `${i + 1}. ${c}`).join('\
 export interface Ctx {
   contract?: string;
   decisions?: string;
+  framework?: Framework | null;   // tester: the repo's test framework
+  maxTests?: number;              // tester: most tests per set
   files?: string;        // builder: current content of the files the task names, so it need not explore
   taskTests?: string[];  // builder: this task's test files, the only tests it should run itself
 }
@@ -23,12 +26,17 @@ ${decisionsBlock(ctx.decisions)}
 Produce:
 1. "repoMap": short markdown: stack, entry points, folder layout, conventions, how to run things.
 2. "commands": shell commands that work in the repo root. Keys: install (or ""), build (or ""), test (REQUIRED, must run ALL tests and exit non-zero on failure), lint (or ""), e2e (or "").
-3. "tasks": 1 to 8 small, ordered, independently verifiable tasks that together fully satisfy the ticket. Each: {"id":"t1","title":"...","criteria":["observable, testable statement", ...]}. Criteria must come from the ticket, be concrete (inputs and expected outputs, status codes, visible UI behaviour), and cover edge cases the ticket implies.
+3. "tasks": ONE to THREE tasks for most tickets, never more than 5. A task is a coherent deliverable (a module, an endpoint, a screen, a migration), not a single function, edge case or check: put edge cases in the criteria of the task they belong to. Every task costs a tester run, a builder run and a review, so splitting is expensive. NEVER plan a task for writing tests, running tests, verifying or building: the tester writes tests for every task and the factory runs the whole suite on its own. Order them so each only depends on earlier ones. Each: {"id":"t1","title":"...","criteria":["observable, testable statement", ...]}. Criteria must come from the ticket, be concrete (inputs and expected outputs, status codes, visible UI behaviour), and cover edge cases the ticket implies.
 4. "blockers": specific questions that ONLY A HUMAN can answer before anyone builds: requirements that contradict each other, or essential information that cannot reasonably be assumed. Never plan around a contradiction and never drop a requirement silently. If the ticket is workable, "blockers" must be an empty array. For small gaps, make a sensible assumption instead and list it in "assumptions".
 5. "interfaces": a markdown INTERFACE CONTRACT. The tester writes tests and the builder writes code WITHOUT seeing each other's work, so anything they share must be named here, or they will guess differently and deadlock. For every module, function, class, component, endpoint or command that a test will exercise or that two tasks share, give: the file path, the exported names, exact signatures (parameter and return types), data shapes, HTTP routes with methods and status codes, and error behaviour. Also say where test files live and how they import the code under test. If the ticket already pins interfaces, copy them exactly. For UI-only changes, name the components and the roles, labels or test ids tests should query. Leave nothing for the tester or builder to guess, and do not invent internals that no test or other task needs.
 6. "questions": 0 to 3 questions for the person who filed the ticket. Ask ONLY when the ticket leaves something open that would change what you build (a choice between two real designs, a missing business rule) and you cannot settle it from the repo. Never ask about naming, style, or anything you can decide. Each: {"q":"one clear question","options":["short option A","short option B"],"default":"the option you recommend, one of the options","why":"one sentence on why it matters"}. The factory waits a few minutes for an answer and then uses your default, so the default must be a safe choice and your plan must already follow it. If nothing is truly open, return [].
 ${JSON_ONLY}
 Shape: {"repoMap":"...","commands":{"install":"","build":"","test":"","lint":"","e2e":""},"interfaces":"markdown contract","tasks":[{"id":"t1","title":"","criteria":[""]}],"blockers":[],"assumptions":[],"questions":[]}`;
+
+export const DEFAULT_MAX_TESTS = 5;
+
+// Writing tests is the slowest call of a run (the model has to generate every line), so the tester gets a size budget.
+export const sizeLimitBlock = (n: number): string => `\nSIZE LIMIT (it keeps the run fast): write at most ${n} tests in the visible set and at most ${n} in the hidden set. Write one test per function or rule (a failing test stops at its first failed assert, so one giant test hides what else is wrong), and let each test check several related cases with several assert lines or a small table of inputs and expected results. Cover every criterion at least once, edge cases and error paths first. Keep each test short: no comments, no helper functions, no long descriptive names, no mocks unless a criterion needs one.\n`;
 
 export const testerPrompt = (task: Task, repoMap: string, hiddenDir: string, commands: Commands, ctx: Ctx = {}): string => `You are the TESTER of the LongiFataka factory. Write tests for ONE task, from its acceptance criteria only. Do NOT write or change any non-test code. Do not look for or imitate an existing implementation: test what the criteria demand.
 
@@ -39,7 +47,7 @@ ${criteria(task)}
 REPO MAP:
 ${repoMap}
 Test command: ${commands.test}
-${contractBlock(ctx.contract)}${decisionsBlock(ctx.decisions)}
+${contractBlock(ctx.contract)}${decisionsBlock(ctx.decisions)}${frameworkBlock(ctx.framework)}${sizeLimitBlock(ctx.maxTests ?? DEFAULT_MAX_TESTS)}
 Import and call the code under test ONLY through the paths and names in the INTERFACE CONTRACT. If the contract does not define something a criterion needs, test it through public behaviour (HTTP, CLI, rendered UI) instead of guessing a name.
 Write TWO sets of tests using the repo's existing test framework and conventions:
 A) VISIBLE tests: create them inside the repo (working directory) in the normal test location. Cover each criterion.
@@ -62,6 +70,13 @@ Test output:
 ${output}
 
 Fix ONLY your test files (visible ones in the repo, hidden ones in the hidden folder). Make every import resolve from the file's final place in the repo, and put tests in the repo's test folder with the repo's naming. Do not touch non-test code. Reply with the same JSON as before.`;
+
+// Re-ask after a reply with no valid JSON. It hands the model its own previous reply and forbids tools, so it does not
+// start the whole job again (a model that is allowed to act will, and the manager would end up editing code).
+export const jsonFixPrompt = (previousReply: string): string => `Your previous reply did not contain a valid JSON block. Do NOT use any tools, do NOT read or change any file, and do NOT redo the work. Rebuild the answer from your previous reply below, as ONLY the required \`\`\`json block. Inside every string, escape double quotes as \\" and write line breaks as \\n. No trailing commas, no comments.
+
+YOUR PREVIOUS REPLY:
+${previousReply.slice(0, 12000)}`;
 
 export const builderPrompt = (task: Task, repoMap: string, commands: Commands, feedback: string, rules: string, ctx: Ctx = {}): string => `You are the BUILDER of the LongiFataka factory. Implement ONE task in the repository (your working directory). Make the existing tests pass by building the real feature, never by special-casing test inputs.
 

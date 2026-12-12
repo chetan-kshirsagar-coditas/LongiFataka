@@ -31,5 +31,6 @@
     "context": 131072,
     "output": 8192
   },
-  "questionTimeoutMs": 300000
+  "questionTimeoutMs": 300000,
+  "testerMaxTests": 5
 }

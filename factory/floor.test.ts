@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { logFloor, readFloorLog, loadEnv, floorTarget, floorStage, floorStatus, floorNow, modelUsage, countInterventions, buildEvent, finalEvent, postFloor, STAGES } from './floor.ts';
+import { reportingEnv, logFloor, readFloorLog, loadEnv, floorTarget, floorStage, floorStatus, floorNow, modelUsage, countInterventions, buildEvent, finalEvent, postFloor, STAGES } from './floor.ts';
 import type { RunState } from '../shared/types.ts';
 
 const state = (o: Partial<RunState> = {}): RunState => ({
@@ -139,4 +139,16 @@ test('loadEnv reads a .env file, keeps variables already set, and tolerates a mi
   assert.equal(process.env.LF_TEST_SET, 'from-shell');
   assert.equal(loadEnv(path.join(d, 'missing.env')), false);
   delete process.env.LF_TEST_NEW; delete process.env.LF_TEST_SET;
+});
+
+test('switching Factory Floor off blanks the token for new runs, and leaves everything else alone', () => {
+  const env = { FACTORY_FLOOR_URL: 'http://h', FACTORY_TOKEN: 'ft_secret', LLM_API_KEY: 'k', PATH: '/bin' };
+  assert.deepEqual(reportingEnv(true, env), env);
+  const off = reportingEnv(false, env);
+  assert.equal(off.FACTORY_TOKEN, '');
+  assert.equal(off.FACTORY_FLOOR_URL, 'http://h');
+  assert.equal(off.LLM_API_KEY, 'k');
+  assert.equal(env.FACTORY_TOKEN, 'ft_secret', 'the original environment is not modified');
+  assert.equal(floorTarget(off), null, 'a blank token means no reporting at all');
+  assert.notEqual(floorTarget(reportingEnv(true, env)), null);
 });

@@ -105,3 +105,10 @@ test('writeTrail puts FACTORY.md and factory-logs into the repo', () => {
   assert.ok(fs.existsSync(path.join(repo, 'FACTORY.md')));
   assert.ok(fs.existsSync(path.join(repo, 'factory-logs', 'r1', 'calls', '001-manager.reply.md')));
 });
+
+test('human decisions in FACTORY.md skip headings and the template boilerplate, and never repeat the question answers', () => {
+  const d = runDirWith();
+  const decisions = ['For every project:', '# Human decisions: every project', 'Binding for every agent. Add a line with `decide` for one project.', '- never use lodash', 'For this ticket:', '- use a regex'].join('\n');
+  const f = gatherFacts(state({ stuck: [] }), d, decisions);
+  assert.deepEqual(f.humanDecisions, ['never use lodash', 'use a regex']);
+});

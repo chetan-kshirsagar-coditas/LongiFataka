@@ -76,13 +76,46 @@ export function exec(cmd: string, args: string[], opts: { cwd: string; input?: s
   });
 }
 
-// Pull a JSON object out of model text (fenced block or outermost braces).
+// Fixes the mistakes weaker models make most often inside JSON: a double quote inside a string that is not escaped,
+// a raw newline or tab inside a string, a backslash before a character that cannot be escaped, and a trailing comma.
+// A quote counts as the END of a string only when what follows is structure (, } ] :) or the end of the text.
+export function repairJson(src: string): string {
+  let out = '';
+  let inStr = false;
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (!inStr) { out += c; if (c === '"') inStr = true; continue; }
+    if (c === '\\') {
+      const n = src[i + 1];
+      if (n !== undefined && '"\\/bfnrtu'.includes(n)) { out += c + n; i++; } else out += '\\\\';
+      continue;
+    }
+    if (c === '"') {
+      let k = i + 1;
+      while (k < src.length && /\s/.test(src[k])) k++;
+      if (k >= src.length || ',}]:'.includes(src[k])) { out += c; inStr = false; } else out += '\\"';
+      continue;
+    }
+    if (c === '\n') { out += '\\n'; continue; }
+    if (c === '\r') { out += '\\r'; continue; }
+    if (c === '\t') { out += '\\t'; continue; }
+    out += c;
+  }
+  return out.replace(/,(\s*[}\]])/g, '$1');
+}
+
+const tryParse = <T>(s: string): T | null => { try { return JSON.parse(s) as T; } catch { return null; } };
+
+// Pull a JSON object out of model text (fenced block or outermost braces), repairing small mistakes if it must.
 export function extractJson<T = Record<string, any>>(text: string): T | null {
   if (!text) return null;
-  const fences = [...text.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)].map((m) => m[1]);
-  for (const f of fences.reverse()) { try { return JSON.parse(f) as T; } catch { /* try next */ } }
+  const fences = [...text.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)].map((m) => m[1]).reverse();
+  for (const f of fences) { const j = tryParse<T>(f); if (j) return j; }
   const a = text.indexOf('{'), b = text.lastIndexOf('}');
-  if (a >= 0 && b > a) { try { return JSON.parse(text.slice(a, b + 1)) as T; } catch { /* give up */ } }
+  const braces = a >= 0 && b > a ? text.slice(a, b + 1) : '';
+  if (braces) { const j = tryParse<T>(braces); if (j) return j; }
+  // A fence inside a JSON string (a code block in "repoMap") cuts the fenced match short; the braces cover that case.
+  for (const f of [...fences, braces]) { if (f) { const j = tryParse<T>(repairJson(f)); if (j && typeof j === 'object') return j; } }
   return null;
 }
 

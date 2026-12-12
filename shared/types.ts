@@ -19,6 +19,7 @@ export interface RunState {
   done: string[];
   stuck: StuckTask[];
   station: string;
+  lastStation?: string;       // the station the run was in when it ended (station itself becomes 'done')
   taskIndex: number;
   tests: TestCounts;
   costUsd: number;
@@ -49,6 +50,7 @@ export interface FactoryConfig {
   opencode: { chain: string[] };
   // Any OpenAI-compatible endpoint (URL, model, and the NAME of the env variable that holds the key). Models of it are
   // used in the opencode chain as "llm/<model>". The key itself is never stored here.
+  testerMaxTests?: number;                    // most tests the tester writes per set (visible and hidden); default 5. Keeps its output, the slowest call, short
   questionTimeoutMs?: number;                 // how long the factory waits for a person's answer before using the default
   llm?: { baseUrl: string; model: string; apiKeyEnv: string; context?: number; output?: number };
   maxTurns?: Partial<Record<Role, number>>;
@@ -163,6 +165,7 @@ export interface Card {
 
 export interface BoardResponse {
   autopilot: boolean;
+  floorReporting: boolean;   // runs started from the board report to Factory Floor (when it is configured)
   backend: string;
   busy: boolean;
   projects: Project[];
@@ -206,4 +209,5 @@ export interface FloorRecord {
   error?: string;
   event: Record<string, any>;
 }
-export interface FloorResponse { enabled: boolean; endpoint: string; messages: FloorRecord[] }
+// enabled = configured AND switched on. configured = the address and token are in .env. on = the board's switch.
+export interface FloorResponse { enabled: boolean; configured: boolean; on: boolean; endpoint: string; messages: FloorRecord[] }

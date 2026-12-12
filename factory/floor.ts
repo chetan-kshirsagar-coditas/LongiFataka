@@ -27,6 +27,14 @@ export function loadEnv(file: string): boolean {
   try { process.loadEnvFile(file); return true; } catch { return false; }
 }
 
+// The environment a run gets. With reporting switched off the token is blanked, so the run sends nothing (and never a
+// "done" that would put a finish time on the big screen). It only affects runs that START after the switch.
+export function reportingEnv(on: boolean, env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  return on ? { ...env } : { ...env, FACTORY_TOKEN: '' };
+}
+
+// A run that has ended reports the stage it ended in, not "done".
+export const stageOf = (s: { station: string; lastStation?: string }): string => floorStage(s.station === 'done' && s.lastStation ? s.lastStation : s.station);
 export const floorStage = (station: string): string => (STAGES.includes(station) ? station : station === 'done' ? 'final-checks' : 'plan');
 
 export function floorStatus(s: RunState): FloorStatus {
@@ -80,7 +88,7 @@ export function buildEvent(type: string, s: RunState, runDir: string, repo: stri
   const events = read(path.join(runDir, 'events.jsonl'));
   return {
     type,
-    stage: floorStage(s.station),
+    stage: stageOf(s),
     status: floorStatus(s),
     now: floorNow(s),
     progress: { done: s.done.length, total: s.tasks.length },
@@ -138,7 +146,7 @@ export async function postFloor(target: FloorTarget | null, event: Record<string
   return rec.ok;
 }
 
-export const pipelineEvent = (s: RunState): Record<string, unknown> => ({ type: 'pipeline', stages: STAGES, stage: floorStage(s.station), status: 'working' });
+export const pipelineEvent = (s: RunState): Record<string, unknown> => ({ type: 'pipeline', stages: STAGES, stage: stageOf(s), status: 'working' });
 
 // The finishing message: "done" only when the work really merged or a PR is open. A stuck run reports its
 // status instead, so the screen shows it needs a person and is not counted as finished.

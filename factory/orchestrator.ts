@@ -10,7 +10,10 @@ import { withSecretsHidden, restoreSecretFiles } from './secrets.ts';
 import { loadDecisions } from './decisions.ts';
 import { floorTarget, postFloor, finalEvent } from './floor.ts';
 import { logCall, writeTrail } from './trail.ts';
-import { diagnoseTestRun, relocateHiddenTests } from './redcheck.ts';
+import { alreadySatisfied, diagnoseTestRun, relocateHiddenTests } from './redcheck.ts';
+import { dropMetaTasks } from './plan.ts';
+import { guardReadOnly } from './guard.ts';
+import { detectTestFramework } from './testframework.ts';
 import { DEFAULT_QUESTION_TIMEOUT_MS, answersBlock, loadQuestions, needsReplan, normalizeQuestions, openCount, saveQuestions, waitForAnswers } from './questions.ts';
 import { loadRuleFiles, rulesFor, filePack, pathsIn, reviewDiff, fitText, share } from './context.ts';
 import { AGENT_NAMES, agentLabel } from '../web/src/agents.ts';
@@ -79,9 +82,12 @@ export async function runFactory(opts: RunOptions): Promise<RunState> {
 
   // ---- repo prep
   if (!fs.existsSync(path.join(repo, '.git'))) git(['init'], repo);
+  // A commit that fails must never go unnoticed: later steps (the merge, "merged") rely on it. The real git error is logged.
   const commit = (role: string, msg: string) => {
-    git(['add', '-A'], repo);
-    return git(['-c', `user.name=${AGENT_NAMES[role] ? agentLabel(role) : role}`, '-c', `user.email=${role}@factory.local`, 'commit', '-m', `[${role}] ${msg}`, '--allow-empty'], repo);
+    const add = git(['add', '-A'], repo);
+    const r = git(['-c', `user.name=${AGENT_NAMES[role] ? agentLabel(role) : role}`, '-c', `user.email=${role}@factory.local`, 'commit', '-m', `[${role}] ${msg}`, '--allow-empty'], repo);
+    if (!add.ok || !r.ok) log({ type: 'error', msg: `git ${add.ok ? 'commit' : 'add'} failed for "[${role}] ${msg}": ${(add.ok ? r.out : add.out).slice(0, 400)}` });
+    return r;
   };
   // Connected GitHub repo: start from the latest base branch.
   const hasRemote = git(['remote'], repo).out.split(/\s+/).includes('origin');
@@ -139,11 +145,20 @@ export async function runFactory(opts: RunOptions): Promise<RunState> {
       const ask = 'Stop working now. Reply with ONLY the required ```json block describing what you did, nothing else.';
       let again: AgentResult | null = null;
       if (r.sessionId && canResume(cfg)) { try { again = await call(ask, { resumeSession: r.sessionId, maxTurns: 3 }); resumed = true; } catch { again = null; } }
-      r = again ?? await call(prompt + '\n\nYour previous reply had no valid JSON block. Reply again, ending with the required ```json block.');
+      r = again ?? await call(R.jsonFixPrompt(r.text));
       json = extractJson(r.text);
     }
     account(role, r, json, resumed);
     return { text: r.text, json, sessionId: r.sessionId };
+  }
+
+  // Read-only roles must not change the repo. OpenCode cannot forbid tools per role, so whatever a manager, reviewer or
+  // supervisor changed is undone after its call, and logged. Work that was already in the tree (the builder's) stays.
+  async function guarded<T>(role: Role, fn: () => Promise<T>): Promise<T> {
+    const g = await guardReadOnly(repo, fn);
+    for (const f of g.undone) log({ type: 'guard', msg: `${role} changed ${f}; undone (the ${role} only reads)` });
+    if (g.failed) log({ type: 'error', msg: `could not undo the ${role}'s changes to: ${g.undone.join(', ')}` });
+    return g.value;
   }
 
   // ---- gates
@@ -182,7 +197,7 @@ export async function runFactory(opts: RunOptions): Promise<RunState> {
     // ---- 1. manager
     if (!state.tasks.length) {
       station('plan');
-      let m = await agent('manager', R.managerPrompt(ticket, ctx()));
+      let m = await guarded('manager', () => agent('manager', R.managerPrompt(ticket, ctx())));
       const blockers: string[] = Array.isArray(m.json?.blockers) ? m.json.blockers.map(String).filter(Boolean) : [];
       if (blockers.length) {
         // A contradictory or incomplete ticket is a question for a human, not something to build around.
@@ -204,9 +219,13 @@ export async function runFactory(opts: RunOptions): Promise<RunState> {
         state.waitingOnHuman = false; state.stuckOn = ''; save();
         log({ type: 'guard', msg: `questions settled: ${settled.map((q) => `${q.q} -> ${q.answer} (${q.answeredBy})`).join(' | ')}` });
         // A different answer than the assumed default changes the plan: plan again, now with the answers as binding decisions.
-        if (needsReplan(settled) && !openCount(settled)) m = await agent('manager', R.managerPrompt(ticket, ctx()));
+        if (needsReplan(settled) && !openCount(settled)) m = await guarded('manager', () => agent('manager', R.managerPrompt(ticket, ctx())));
       }
       if (!m.json || !m.json.tasks?.length || !m.json.commands?.test) throw new Error('manager produced no usable plan');
+      // Tasks that only write or run tests are dropped: the tester and the gates already do that for every task.
+      const cleaned = dropMetaTasks(m.json.tasks as Task[]);
+      if (cleaned.dropped.length) log({ type: 'guard', msg: `dropped ${cleaned.dropped.length} planned task(s) that only write or run tests: ${cleaned.dropped.map((t) => t.title).join(' | ')}` });
+      m.json.tasks = cleaned.tasks;
       Object.assign(state, { tasks: m.json.tasks, commands: m.json.commands, repoMap: m.json.repoMap || '', interfaces: typeof m.json.interfaces === 'string' ? m.json.interfaces : JSON.stringify(m.json.interfaces || '') });
       fs.mkdirSync(path.join(repo, '.factory'), { recursive: true });
       fs.writeFileSync(path.join(repo, '.factory', 'repo-map.md'), state.repoMap || '');
@@ -239,7 +258,7 @@ export async function runFactory(opts: RunOptions): Promise<RunState> {
       // Hidden tests go in a folder per task: the gates copy in hidden/<task id>/ for every finished task plus this one.
       fs.rmSync(path.join(hiddenDir, task.id), { recursive: true, force: true });
       fs.mkdirSync(path.join(hiddenDir, task.id), { recursive: true });
-      const testerPrompt = R.testerPrompt(task, repoMap, path.join(hiddenDir, task.id), commands, ctx());
+      const testerPrompt = R.testerPrompt(task, repoMap, path.join(hiddenDir, task.id), commands, { ...ctx(), framework: detectTestFramework(repo), maxTests: cfg.testerMaxTests });
       const revertNonTestEdits = () => {
         for (const f of porcelain()) {
           if (isTestFile(f)) continue;
@@ -258,6 +277,7 @@ export async function runFactory(opts: RunOptions): Promise<RunState> {
 
       // Red check: the new tests must fail on the missing feature, not crash on their own setup. The builder never
       // sees hidden tests, so a broken one can only be fixed here, by the tester.
+      let satisfied = false;
       for (let fix = 0; ; fix++) {
         const copied: string[] = [];
         let r: ReturnType<typeof run>;
@@ -266,8 +286,8 @@ export async function runFactory(opts: RunOptions): Promise<RunState> {
           r = run(commands.test, repo, gateTimeout);
         } finally { for (const f2 of copied) fs.rmSync(f2, { force: true }); }
         const problems = diagnoseTestRun(r.out, repo, parseTests(r.out));
-        log({ type: 'gate', name: 'red-check', ok: !problems.length, out: problems.length ? problems.join('\n') + '\n' + tail(r.out, 800) : 'the new tests fail on the missing feature, as they should' });
-        if (!problems.length) break;
+        log({ type: 'gate', name: 'red-check', ok: !problems.length, out: problems.length ? problems.join('\n') + '\n' + tail(r.out, 800) : (r.ok ? 'the new tests already pass' : 'the new tests fail on the missing feature, as they should') });
+        if (!problems.length) { satisfied = alreadySatisfied(r, parseTests(r.out), state.done.length); if (satisfied) { const c = parseTests(r.out); if (c) state.tests = c; } break; }
         if (fix >= 2) { log({ type: 'guard', msg: `the tester's tests are still broken after ${fix} fixes: ${problems.join(' | ')}` }); break; }
         await agent('tester', testerPrompt + R.testerFixBlock(problems, tail(r.out, 1500)));
         revertNonTestEdits();
@@ -307,7 +327,7 @@ export async function runFactory(opts: RunOptions): Promise<RunState> {
           station('review');
           git(['add', '-A'], repo);
           const diff = reviewDiff(repo, share(cfg, 'diff'));
-          const rv = await agent('reviewer', R.reviewerPrompt(task, diff, rulesForTask(task), ctx()));
+          const rv = await guarded('reviewer', () => agent('reviewer', R.reviewerPrompt(task, diff, rulesForTask(task), ctx())));
           if (!rv.json || rv.json.verdict !== 'pass') {
             feedback = 'Reviewer rejected:\n' + ((rv.json?.issues as string[] | undefined) || ['no verdict given']).map((x) => '- ' + x).join('\n');
             history.push(feedback.slice(0, 900));
@@ -320,13 +340,14 @@ export async function runFactory(opts: RunOptions): Promise<RunState> {
         return { passed: false, feedback, history };
       };
 
-      let res = await buildLoop('', cfg.retries);
+      if (satisfied) log({ type: 'guard', msg: `${task.id} is already satisfied: its new tests pass with the code from earlier tasks, so the builder and reviewer are skipped` });
+      let res = satisfied ? { passed: true, feedback: '', history: [] as string[] } : await buildLoop('', cfg.retries);
 
       // Supervisor: one consultation per task. It can direct, re-plan or escalate. It cannot waive a gate.
       if (!res.passed && !task.consults) {
         task.consults = 1; station('supervisor'); save();
         const canReplan = !task.parent;
-        const sup = await agent('supervisor', R.supervisorPrompt(task, repoMap, ticket, res.history, canReplan, ctx()));
+        const sup = await guarded('supervisor', () => agent('supervisor', R.supervisorPrompt(task, repoMap, ticket, res.history, canReplan, ctx())));
         const d = (sup.json || {}) as Record<string, any>;
         if (typeof d.interfacesAddendum === 'string' && d.interfacesAddendum.trim()) {
           state.interfaces = `${state.interfaces || ''}\n\n### Addendum (supervisor, ${task.id})\n${d.interfacesAddendum.trim()}`.trim();
@@ -368,7 +389,7 @@ export async function runFactory(opts: RunOptions): Promise<RunState> {
     const why = final ? `final gate ${final.gate} failed` : state.stuck.length ? 'stuck tasks' : 'e2e failed';
     // The trail goes into the repo before the push, so it is on the pull request and on main: FACTORY.md plus factory-logs/.
     try {
-      writeTrail({ repo, runDir, runId: id, state, decisionsText: ctx().decisions });
+      writeTrail({ repo, runDir, runId: id, state, decisionsText: loadDecisions(ROOT, repo, fs.readFileSync(path.join(runDir, 'ticket.md'), 'utf8')) }); // the answers to questions are recorded on their own
       commit('factory', 'add the factory trail (FACTORY.md and factory-logs)');
     } catch (e) { log({ type: 'error', msg: 'could not write the factory trail: ' + (e as Error).message }); }
     const base = state.baseBranch as string;
@@ -407,8 +428,15 @@ export async function runFactory(opts: RunOptions): Promise<RunState> {
       }
       state.result = merged ? 'merged' : ok ? (url ? 'pr-open' : 'not merged: could not open the pull request') : 'not merged: ' + why;
     } else {
-      if (ok) { git(['checkout', base], repo); git(['merge', '--no-ff', '-m', `[factory] merge run ${id}`, branch], repo); merged = true; }
-      state.result = ok ? 'merged' : 'not merged: ' + why;
+      let mergeWhy = '';
+      if (ok) {
+        // Success is only claimed once the branch is really part of the base branch.
+        const co = git(['checkout', base], repo);
+        const mg = co.ok ? git(['-c', 'user.name=factory', '-c', 'user.email=factory@factory.local', 'merge', '--no-ff', '-m', `[factory] merge run ${id}`, branch], repo) : co;
+        merged = mg.ok && git(['merge-base', '--is-ancestor', branch, base], repo).ok;
+        if (!merged) { mergeWhy = (co.ok ? 'merge' : 'checkout of ' + base) + ' failed: ' + mg.out.slice(0, 300); log({ type: 'error', msg: mergeWhy }); }
+      }
+      state.result = merged ? 'merged' : ok ? 'not merged: ' + mergeWhy : 'not merged: ' + why;
     }
 
     if (merged && opts.deploy) {
@@ -418,11 +446,12 @@ export async function runFactory(opts: RunOptions): Promise<RunState> {
       state.deploy = d.ok ? 'deployed' : 'deploy failed';
       if (!d.ok) state.stuckOn = 'deploy failed';
     }
-    if (!ok) state.stuckOn = state.result;
+    if (!state.result?.startsWith('merged') && !state.result?.startsWith('pr-open')) state.stuckOn = state.result as string;
   } catch (e) {
     state.result = 'error: ' + (e as Error).message; state.stuckOn = state.result; log({ type: 'error', msg: (e as Error).stack });
   } finally {
     restoreSecretFiles(repo, stashDir);
+    if (state.station !== 'done') state.lastStation = state.station; // where it was when it ended, for the big screen
     state.finished = true; state.station = 'done'; state.ended = now(); save();
     fs.writeFileSync(path.join(runDir, 'summary.md'), `# Run ${id}\nResult: ${state.result}\nTasks done: ${state.done.length}/${state.tasks.length}\nStuck: ${state.stuck.map((s) => s.id).join(', ') || 'none'}\nCost: $${state.costUsd.toFixed(2)} (${state.tokens} tokens, ${state.calls} calls)\n`);
     reporter.kill('SIGTERM');

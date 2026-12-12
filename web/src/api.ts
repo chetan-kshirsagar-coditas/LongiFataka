@@ -24,7 +24,7 @@ export const api = {
   retry: (id: number) => call<unknown>(`/api/tickets/${id}/retry`, {}),
   answer: (id: number, questionId: string, answer: string) => call<unknown>(`/api/tickets/${id}/answer`, { questionId, answer }),
   hint: (id: number, text: string, remember = false) => call<unknown>(`/api/tickets/${id}/hint`, { text, remember }),
-  settings: (s: { autopilot?: boolean; backend?: string }) => call<unknown>('/api/settings', s),
+  settings: (s: { autopilot?: boolean; floorReporting?: boolean; backend?: string }) => call<unknown>('/api/settings', s),
 };
 
 // Poll an async source every `ms`; returns the latest value and a manual refresh.

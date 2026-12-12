@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import {
-  Alert, AlertDescription, AlertTitle, Badge, CodeBlock, Empty, EmptyDescription, EmptyHeader, EmptyTitle, NativeSelect, NativeSelectOption,
-  PageHeader, Stack, StatCard, StatCardRow, Table, TableBody, TableCell, TableExpandButton, TableHead, TableHeader, TableRow, Text,
+  Alert, AlertDescription, AlertTitle, Badge, CodeBlock, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Field, FieldContent, FieldDescription,
+  FieldLabel, NativeSelect, NativeSelectOption, PageHeader, Stack, StatCard, StatCardRow, Switch, Table, TableBody, TableCell, TableExpandButton,
+  TableHead, TableHeader, TableRow, Text, toast,
 } from '@coditas-ai/sunset-ui';
 import type { FloorRecord } from '../../shared/types.ts';
 import { api, usePoll } from './api.ts';
@@ -20,7 +21,7 @@ const ago = (iso: string): string => {
 const answer = (m: FloorRecord): string => (m.ok ? '202 received' : m.status ? `${m.status} rejected` : 'no answer');
 
 export function FloorView() {
-  const { data, error } = usePoll(api.floor, 3000);
+  const { data, error, refresh } = usePoll(api.floor, 3000);
   const [type, setType] = useState('all');
   const all = data?.messages ?? [];
   const shown = type === 'all' ? all : all.filter((m) => m.type === type);
@@ -40,11 +41,26 @@ export function FloorView() {
         </StatCardRow>
       </PageHeader>
 
+      {data && (
+        <Field orientation="horizontal">
+          <Switch id="floor-on" checked={data.on} disabled={!data.configured} onCheckedChange={(on) => api.settings({ floorReporting: on }).then(refresh).catch((e: Error) => toast.error(e.message))} />
+          <FieldContent>
+            <FieldLabel htmlFor="floor-on">Report to Factory Floor</FieldLabel>
+            <FieldDescription>On by default. Switching it off stops runs that start from now on from sending anything to the big screen, so test runs do not show up there. A run already going keeps what it started with.</FieldDescription>
+          </FieldContent>
+        </Field>
+      )}
       {error && <Alert variant="destructive"><AlertTitle>Cannot reach the board server</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
-      {data && !data.enabled && (
+      {data && !data.configured && (
         <Alert variant="warning">
-          <AlertTitle>Reporting is off</AlertTitle>
+          <AlertTitle>Reporting is not set up</AlertTitle>
           <AlertDescription>Put FACTORY_FLOOR_URL and FACTORY_TOKEN in the factory's .env file, then restart the board server. Nothing is sent until then.</AlertDescription>
+        </Alert>
+      )}
+      {data && data.configured && !data.on && (
+        <Alert variant="warning">
+          <AlertTitle>Reporting is switched off</AlertTitle>
+          <AlertDescription>Runs started from the board send nothing to the big screen. Switch Factory Floor on in the sidebar before a real run.</AlertDescription>
         </Alert>
       )}
       {data?.enabled && <Text size="sm" tone="muted">Sending to {data.endpoint}</Text>}

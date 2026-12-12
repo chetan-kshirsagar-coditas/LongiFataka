@@ -31,7 +31,13 @@ You can also pick the backend per run with `--backend`, or on the board.
 | `FACTORY_TOKEN` | Your team token for Factory Floor |
 | `LLM_API_KEY` | Key for the OpenAI-compatible model in `factory.json` |
 
-Without both, live reporting is switched off and the factory still works.
+Without both, live reporting is switched off and the factory still works. While a run is going it sends a heartbeat every
+minute. When no run is going, the board itself sends one every minute ("Idle", or "Waiting for a person" when a ticket needs
+you), so the tile never turns red just because the factory is quiet. After a `done` it sends nothing, so your finish time is
+never cleared. The **Factory Floor** tab has a switch to turn all reporting on or off.
+
+The tester writes at most 5 tests per set (visible and hidden) by default, because writing tests is the slowest call of a run.
+Change it with `testerMaxTests` in `factory.json`.
 
 ## 2. Start a job
 
