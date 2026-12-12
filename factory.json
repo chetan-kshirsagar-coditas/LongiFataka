@@ -25,7 +25,7 @@
     "model": "qwen3-coder-next",
     "apiKeyEnv": "LLM_API_KEY",
     "context": 131072,
-    "output": 8192
+    "output": 16384
   },
   "questionTimeoutMs": 180000,
   "testerMaxTests": 5

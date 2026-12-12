@@ -54,3 +54,11 @@ test('the team model is the only model in the chain, calls time out in minutes n
   assert.ok(cfg.timeoutMs >= 180000 && cfg.timeoutMs <= 600000, String(cfg.timeoutMs));
   assert.ok(cfg.questionTimeoutMs >= 60000 && cfg.questionTimeoutMs <= 300000, String(cfg.questionTimeoutMs));
 });
+
+test('the team model may write long replies: output limit of 16384 tokens, well inside its 131072 context', () => {
+  const cfg = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '..', 'factory.json'), 'utf8'));
+  assert.equal(cfg.llm.output, 16384);
+  assert.ok(cfg.llm.output < cfg.llm.context / 4);
+  const j = JSON.parse(opencodeConfig(cfg) as string);
+  assert.equal(j.provider.llm.models[cfg.llm.model].limit.output, 16384, 'and OpenCode is actually given it');
+});
