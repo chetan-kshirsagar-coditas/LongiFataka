@@ -109,3 +109,8 @@ test('the tester asserts only what the criteria state or clearly imply', () => {
   assert.match(p, /Assert ONLY what a criterion states or clearly implies/);
   assert.match(p, /never invent a boundary, limit, error type or output format/);
 });
+
+test('only roles whose JSON drives a decision are asked again for it; the builder and tester go straight to the gates', () => {
+  for (const r of ['manager', 'reviewer', 'supervisor']) assert.equal(R.needsJson(r), true, r);
+  for (const r of ['builder', 'tester']) assert.equal(R.needsJson(r), false, r);
+});

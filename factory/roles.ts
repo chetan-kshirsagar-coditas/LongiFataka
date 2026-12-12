@@ -75,6 +75,12 @@ ${output}
 
 Fix ONLY your test files (visible ones in the repo, hidden ones in the hidden folder). Make every import resolve from the file's final place in the repo, and put tests in the repo's test folder with the repo's naming. Do not touch non-test code. Reply with the same JSON as before.`;
 
+// Only these roles' JSON drives a decision (the plan, the verdict, the supervisor's action). The builder's and tester's
+// replies are only summarised on the board; what they did is read from git and the gates. Re-asking them is pure cost:
+// the re-ask holds only their previous reply, so a model with tools wanders looking for the task until the timeout.
+export const NEEDS_JSON = ['manager', 'reviewer', 'supervisor'];
+export const needsJson = (role: string): boolean => NEEDS_JSON.includes(role);
+
 // Re-ask after a reply with no valid JSON. It hands the model its own previous reply and forbids tools, so it does not
 // start the whole job again (a model that is allowed to act will, and the manager would end up editing code).
 export const jsonFixPrompt = (previousReply: string): string => `Your previous reply did not contain a valid JSON block. Do NOT use any tools, do NOT read or change any file, and do NOT redo the work. Rebuild the answer from your previous reply below, as ONLY the required \`\`\`json block. Inside every string, escape double quotes as \\" and write line breaks as \\n. No trailing commas, no comments.

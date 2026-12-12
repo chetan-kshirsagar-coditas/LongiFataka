@@ -140,7 +140,7 @@ export async function runFactory(opts: RunOptions): Promise<RunState> {
       catch (e) { log({ type: 'guard', msg: `${role}: could not resume the previous session (${(e as Error).message.slice(0, 120)}); starting fresh` }); r = await call(prompt); }
     } else r = await call(prompt);
     let json = extractJson(r.text);
-    if (!json) {
+    if (!json && R.needsJson(role)) {
       account(role, r, null, resumed);
       // Ask for the JSON in the same session if we can (cheap); otherwise re-send the whole prompt.
       const ask = 'Stop working now. Reply with ONLY the required ```json block describing what you did, nothing else.';
