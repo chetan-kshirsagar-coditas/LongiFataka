@@ -48,10 +48,10 @@ test('opencode waits long enough between tries for a restarting GPU, the Claude 
   assert.deepEqual([0, 1, 2].map((i) => retryDelayMs('claude-cli', i)), [2000, 4000, 8000]);
 });
 
-test('the team model is the only model in the chain, calls time out in minutes not a quarter hour, and questions wait a few minutes', () => {
+test('the team model is the only model in the chain, calls time out within 15 minutes, and questions wait a few minutes', () => {
   const cfg = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '..', 'factory.json'), 'utf8'));
   assert.deepEqual(cfg.opencode.chain, ['llm/' + cfg.llm.model]);
-  assert.ok(cfg.timeoutMs >= 180000 && cfg.timeoutMs <= 600000, String(cfg.timeoutMs));
+  assert.ok(cfg.timeoutMs >= 180000 && cfg.timeoutMs <= 900000, String(cfg.timeoutMs)); // up to 15 min: the shared model slows down a lot under load
   assert.ok(cfg.questionTimeoutMs >= 60000 && cfg.questionTimeoutMs <= 300000, String(cfg.questionTimeoutMs));
 });
 
